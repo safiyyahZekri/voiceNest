@@ -1,13 +1,14 @@
-// Figma 02b · Transcribing  (waits 2 s to mimic the API call)
+// Figma 02b · Transcribing  (?noteId=<id>; the note is already saved as 'pending')
 import { router, useLocalSearchParams } from 'expo-router';
-import { updateNote, useStore } from '@/data/store';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
-import { Page, TopBar } from '@/components/ui';
+import { OutlineButton, Page, PrimaryButton, TopBar } from '@/components/ui';
+import { ApiError } from '@/lib/api';
+import { discard, transcribe } from '@/lib/notes-service';
 import { colors, fonts, lh } from '@/theme';
 
 function Dot({ delay }: { delay: number }) {
-  const v = useRef(new Animated.Value(0.35)).current;
+  const [v] = useState(() => new Animated.Value(0.35));
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
@@ -24,22 +25,57 @@ function Dot({ delay }: { delay: number }) {
 }
 
 export default function Transcribing() {
-  const { append } = useLocalSearchParams<{ append?: string }>();
-  const { notes } = useStore();
-  useEffect(() => {
-    // TODO: replace with the real /api/transcribe call
-    const t = setTimeout(() => {
-      const note = append ? notes.find((n) => n.id === append) : undefined;
-      if (note) {
-        updateNote(note.id, { body: `${note.body}\n\nAlso: bring the printed slides.` });
-        router.back(); // back to the note editor
-      } else {
-        router.replace('/new-note');
-      }
-    }, 2000);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const { noteId } = useLocalSearchParams<{ noteId: string }>();
+  const [failed, setFailed] = useState(false);
+
+  const run = useCallback(() => {
+    transcribe(noteId).then(
+      () => router.replace({ pathname: '/new-note', params: { noteId } }),
+      (e) => {
+        // No internet: the note is safe, the offline queue finishes it later.
+        if (e instanceof ApiError && (e.code === 'network' || e.code === 'timeout')) {
+          router.replace({ pathname: '/saved-offline', params: { noteId } });
+        } else {
+          setFailed(true);
+        }
+      },
+    );
+  }, [noteId]);
+
+  useEffect(run, [run]);
+
+  if (failed) {
+    return (
+      <Page
+        header={<TopBar title="Transcribing" back="/" />}
+        actions={
+          <>
+            <View style={{ flexDirection: 'row' }}>
+              <PrimaryButton
+                label="Try again"
+                onPress={() => {
+                  setFailed(false);
+                  run();
+                }}
+              />
+            </View>
+            <OutlineButton
+              label="Type it instead"
+              onPress={async () => {
+                await discard(noteId); // otherwise the queue would transcribe it later and overwrite the typed text
+                router.replace({ pathname: '/new-note', params: { mode: 'typed' } });
+              }}
+            />
+          </>
+        }
+      >
+        <View style={st.center}>
+          <Text style={st.title}>We couldn’t turn this into text.</Text>
+          <Text style={st.sub}>Your recording is saved. Try again, or type the note instead.</Text>
+        </View>
+      </Page>
+    );
+  }
 
   return (
     <Page header={<TopBar title="Transcribing" back="/" />}>
@@ -66,5 +102,5 @@ const st = StyleSheet.create({
   surface: { width: 184, height: 184, borderRadius: 92, backgroundColor: colors.chip, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14 },
   dot: { width: 14, height: 14, borderRadius: 7, backgroundColor: '#B7B49A' },
   state: { fontFamily: fonts.medium, fontSize: 18, color: colors.text, marginTop: 20 },
-  sub: { fontFamily: fonts.medium, fontSize: 14, color: colors.secondary, marginTop: 4 },
+  sub: { fontFamily: fonts.medium, fontSize: 14, color: colors.secondary, marginTop: 4, textAlign: 'center' },
 });

@@ -1,43 +1,97 @@
-// Figma 02 · Recording  (no real audio yet: the timer and bars are simulated)
+// Figma 02 · Recording  /  10 · Add recording to a saved note (?append=<noteId>)
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Page, PrimaryButton, TopBar } from '@/components/ui';
-import { SAMPLE_TRANSCRIPT, setDraft } from '@/data/store';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { OutlineButton, Page, PrimaryButton, TopBar } from '@/components/ui';
+import { deleteAudio } from '@/lib/audio-files';
+import { MAX_RECORDING_SECONDS } from '@/lib/config';
+import { appendRecording, captureVoice } from '@/lib/notes-service';
+import { useVoiceRecorder } from '@/lib/use-voice-recorder';
 import { colors, fonts, lh } from '@/theme';
 
 const BAR_HEIGHTS = [18, 34, 54, 74, 48, 28, 42, 20];
+const BAR_WEIGHTS = [0.6, 0.9, 1.1, 1.3, 1.0, 0.8, 1.05, 0.7]; // so the bars don't move in lockstep
 
-function Bar({ h, i }: { h: number; i: number }) {
-  const v = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(v, { toValue: 0.45, duration: 380 + i * 40, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(v, { toValue: 1, duration: 380 + i * 40, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [v, i]);
-  return <Animated.View style={[st.bar, { height: h, transform: [{ scaleY: v }] }]} />;
-}
+type Phase = 'starting' | 'recording' | 'saving' | 'appendFailed';
 
 export default function Recording() {
-  const { append } = useLocalSearchParams<{ append?: string }>(); // set when adding audio to a saved note (Figma 10)
-  const [secs, setSecs] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setSecs((x) => x + 1), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const mmss = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+  const { append } = useLocalSearchParams<{ append?: string }>();
+  const mic = useVoiceRecorder();
+  const [phase, setPhase] = useState<Phase>('starting');
+  const [appendUri, setAppendUri] = useState<string | null>(null);
+  const busy = useRef(false); // blocks a double tap from saving twice
 
-  const finish = () => {
-    // TODO: stop expo-audio recording, send file to /api/transcribe
-    if (append) return router.replace(`/transcribing?append=${append}`);
-    setDraft({ title: 'Lecture review', body: SAMPLE_TRANSCRIPT, fromVoice: true });
-    router.replace('/transcribing');
+  const appendTo = async (noteId: string, uri: string) => {
+    setPhase('saving');
+    try {
+      await appendRecording(noteId, uri);
+      router.back();
+    } catch {
+      setAppendUri(uri);
+      setPhase('appendFailed');
+    }
   };
+
+  /** offline = the user chose "Save offline": keep the recording, transcribe later. */
+  const finish = async (offline = false) => {
+    if (busy.current) return;
+    busy.current = true;
+    const uri = await mic.stop();
+    if (!uri) return router.back();
+    if (append) return appendTo(append, uri);
+    setPhase('saving');
+    const note = await captureVoice(uri); // saved before any network call
+    router.replace({ pathname: offline ? '/saved-offline' : '/transcribing', params: { noteId: note.id } });
+  };
+
+  // Start once on open; stop on its own at the time limit.
+  useEffect(() => {
+    let alive = true;
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    mic
+      .start()
+      .then((r) => {
+        if (!alive) return;
+        if (r === 'denied') return router.replace('/mic-error');
+        setPhase('recording');
+        limit = setTimeout(() => finish(), MAX_RECORDING_SECONDS * 1000);
+      })
+      .catch(() => alive && router.replace('/mic-error'));
+    return () => {
+      alive = false;
+      clearTimeout(limit);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const mmss = `${String(Math.floor(mic.seconds / 60)).padStart(2, '0')}:${String(mic.seconds % 60).padStart(2, '0')}`;
+  const live = phase === 'recording';
+
+  if (phase === 'appendFailed' && append && appendUri) {
+    return (
+      <Page
+        header={<TopBar title="Add to note" />}
+        actions={
+          <>
+            <View style={{ flexDirection: 'row' }}>
+              <PrimaryButton label="Try again" onPress={() => appendTo(append, appendUri)} />
+            </View>
+            <OutlineButton
+              label="Type it instead"
+              onPress={() => {
+                deleteAudio(appendUri);
+                router.back();
+              }}
+            />
+          </>
+        }
+      >
+        <View style={st.center}>
+          <Text style={st.title}>We couldn’t turn this into text.</Text>
+          <Text style={st.body}>Check your internet and try again, or go back and type it.</Text>
+        </View>
+      </Page>
+    );
+  }
 
   return (
     <Page
@@ -45,32 +99,39 @@ export default function Recording() {
       actions={
         <>
           <View style={{ flexDirection: 'row' }}>
-            <PrimaryButton label="Finish recording" onPress={finish} />
+            <PrimaryButton label={phase === 'saving' ? 'Saving…' : 'Finish recording'} onPress={() => live && finish()} />
           </View>
           <View style={st.links}>
             <Pressable onPress={() => router.replace('/mic-error')} hitSlop={8}>
               <Text style={st.link}>Mic not working?</Text>
             </Pressable>
-            <Pressable onPress={() => router.replace('/saved-offline')} hitSlop={8}>
-              <Text style={st.link}>Save offline</Text>
-            </Pressable>
+            {append ? null : (
+              <Pressable onPress={() => live && finish(true)} hitSlop={8}>
+                <Text style={st.link}>Save offline</Text>
+              </Pressable>
+            )}
           </View>
         </>
       }
     >
       <View style={st.center}>
         <Text style={st.title}>A little space to think.</Text>
-        <Pressable onPress={finish} style={st.halo} accessibilityLabel="Finish recording">
+        <Pressable onPress={() => live && finish()} style={st.halo} accessibilityLabel="Finish recording">
           <View style={st.ring}>
             <View style={st.button}>
               {BAR_HEIGHTS.map((h, i) => (
-                <Bar key={i} h={h} i={i} />
+                <View
+                  key={i}
+                  style={[st.bar, { height: live ? h * (0.25 + 0.75 * Math.min(1, mic.level * BAR_WEIGHTS[i])) : h * 0.25 }]}
+                />
               ))}
             </View>
           </View>
         </Pressable>
-        <Text style={st.state}>Recording..</Text>
-        <Text style={st.time}>{mmss}</Text>
+        <Text style={st.state}>{phase === 'starting' ? 'Starting…' : phase === 'saving' ? 'Saving…' : 'Recording…'}</Text>
+        <Text style={[st.time, live && mic.secondsLeft <= 10 && { color: colors.accent }]}>
+          {live && mic.secondsLeft <= 10 ? `${mmss} · ${mic.secondsLeft} s left` : mmss}
+        </Text>
       </View>
     </Page>
   );
@@ -79,6 +140,7 @@ export default function Recording() {
 const st = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: fonts.medium, fontSize: 27, lineHeight: lh(27), color: colors.text, textAlign: 'center' },
+  body: { fontFamily: fonts.regular, fontSize: 14, lineHeight: lh(14), color: colors.secondary, marginTop: 8, textAlign: 'center' },
   halo: {
     marginTop: 46,
     width: 228,
