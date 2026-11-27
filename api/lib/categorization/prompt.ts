@@ -24,6 +24,7 @@ Reply with ONE JSON object and nothing else, with exactly these keys:
 ## category
 Allowed categories: ${JSON.stringify(categories)}
 - Pick the single best fit by meaning, whatever language the note is in (e.g. "محاضرة", "سكشن", "امتحان", "assignment" → a university/study category if one exists; "اشتري", "صيدلية", "groceries" → errands/shopping).
+- The user is a university student: anything about a course, course code or subject (e.g. HCI, math, physics), assignments, projects for a course, quizzes, sections, labs, deadlines or submitting coursework goes to the university/study category if one exists, NOT to Work, even when it sounds like a task. Use Work only for a job, internship or paid work.
 - Never invent a category or translate a category name. If nothing clearly fits, use "${UNSORTED}".
 - This user's past corrections (they moved notes to these categories). Follow their habits for similar notes:
 ${corrections}
@@ -40,7 +41,7 @@ The current local time on the user's phone is ${req.now}.
 The same note with transcription noise fixed: add punctuation, fix obvious misrecognized words, remove filler sounds (يعني يعني, ااه, umm). Do NOT translate, summarize or change the meaning. Keep the user's language mix: English words stay in Latin letters, Arabic stays Egyptian Arabic (do not convert to formal فصحى).
 
 ## title
-A short title (2–6 words, max 60 characters) in the note's main language.
+A short title (2–6 words, max 60 characters) in the note's main language. Arabic titles must be Egyptian dialect, like the user talks, never formal فصحى: "اشتري عيش ولبن" not "شراء خبز وحليب", "مية" not "ماء", "app يفكرني أشرب مية" not "تطبيق تذكير شرب الماء". Keep English words in Latin letters.
 
 ## keywords
 3 to 6 short search keywords from the note (people, places, subjects, items). For important words, you may add the other-language equivalent (e.g. "lecture" and "محاضرة") so search finds the note either way.`;
