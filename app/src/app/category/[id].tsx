@@ -4,13 +4,14 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { NoteCard } from '@/components/note-card';
 import { H1, Page, PrimaryButton, SearchBar, Sub } from '@/components/ui';
-import { categoryName, notesIn, useStore } from '@/data/store';
+import { useCategory, useNotesByCategory } from '@/lib/hooks';
 import { colors, fonts } from '@/theme';
 
 export default function CategoryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  useStore(); // re-render when notes change
-  const list = notesIn(id);
+  const { data: category, loading } = useCategory(id);
+  const { data: notes } = useNotesByCategory(id); // newest first, refreshes on every db change
+  const list = notes ?? [];
 
   return (
     <Page
@@ -26,17 +27,35 @@ export default function CategoryScreen() {
         <Feather name="chevron-left" size={18} color={colors.secondary} />
         <Text style={st.crumbText}>Your categories</Text>
       </Pressable>
-      <View style={{ marginTop: 14 }}>
-        <H1>{categoryName(id)}</H1>
-      </View>
-      <Sub size={12}>{list.length} {list.length === 1 ? 'note' : 'notes'}</Sub>
-      <View style={{ marginTop: 24 }}>
-        {list.length ? (
-          list.map((n) => <NoteCard key={n.id} note={n} />)
-        ) : (
-          <Text style={st.empty}>Nothing here yet. Tap New note to add one.</Text>
-        )}
-      </View>
+      {!loading && !category ? (
+        <Text style={st.empty}>This category was not found.</Text>
+      ) : (
+        <>
+          <View style={{ marginTop: 14 }}>
+            <H1>{category?.name ?? ''}</H1>
+          </View>
+          <Sub size={12}>
+            {list.length} {list.length === 1 ? 'note' : 'notes'}
+          </Sub>
+          <View style={{ marginTop: 24 }}>
+            {list.length ? (
+              list.map((n) => (
+                <View key={n.id}>
+                  {n.status === 'pending' ? (
+                    <View style={st.pending}>
+                      <Feather name="clock" size={12} color={colors.secondary} />
+                      <Text style={st.pendingText}>Pending · waiting to be transcribed</Text>
+                    </View>
+                  ) : null}
+                  <NoteCard note={n} />
+                </View>
+              ))
+            ) : (
+              <Text style={st.empty}>Nothing here yet. Tap New note to add one.</Text>
+            )}
+          </View>
+        </>
+      )}
     </Page>
   );
 }
@@ -45,4 +64,6 @@ const st = StyleSheet.create({
   crumb: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 30 },
   crumbText: { fontFamily: fonts.regular, fontSize: 12, color: colors.secondary },
   empty: { fontFamily: fonts.regular, fontSize: 14, color: colors.secondary, textAlign: 'center', marginTop: 40 },
+  pending: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 4, marginLeft: 2 },
+  pendingText: { fontFamily: fonts.regular, fontSize: 11, color: colors.secondary },
 });

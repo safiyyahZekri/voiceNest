@@ -1,20 +1,23 @@
 // Repository layer: the ONLY code that touches storage. Owner: Person A.
 //
-// STEP 0 VERSION: in memory (resets on reload). Person A replaces the internals with expo-sqlite
-// (tables, schema_version + migrations, seed) and keeps every exported signature identical.
-// Screens never import this directly: they use hooks.ts (reads) and services (writes).
+// expo-sqlite version. Every exported function keeps the signature of the Step 0 fake,
+// plus getSetting / setSetting. Screens never import this directly: they use hooks.ts (reads)
+// and services (writes).
 import { randomUUID } from 'expo-crypto';
+import * as SQLite from 'expo-sqlite';
 import { normalize } from './normalize';
 import {
   UNSORTED_ID,
   UNSORTED_NAME,
   type Category,
   type CategoryWithCount,
+  type CategorySource,
   type Correction,
   type ID,
   type NewNote,
   type Note,
   type NotePatch,
+  type NoteStatus,
   type SyncFields,
 } from './types';
 
@@ -32,31 +35,171 @@ export function subscribe(listener: () => void) {
 }
 const changed = () => listeners.forEach((l) => l());
 
-// ---- fake tables ----
-let categories: Category[] = [];
-let notes: Note[] = [];
-let ready = false;
+// ---- connection + migrations ----
+const DB_NAME = 'voicenest.db';
+const DEFAULT_CATEGORIES = ['University', 'Personal', 'Work', 'Ideas', 'Errands', 'Family'];
+
+/**
+ * Numbered migrations. NEVER edit an old one after it has shipped: add a new entry at the end.
+ * Migration N runs once, inside a transaction, when schema_version < N.
+ */
+const MIGRATIONS: ((db: SQLite.SQLiteDatabase) => Promise<void>)[] = [
+  // 1: first schema + seed
+  async (db) => {
+    await db.execAsync(`
+      CREATE TABLE categories (
+        id TEXT PRIMARY KEY NOT NULL,
+        owner_id TEXT NOT NULL DEFAULT 'local',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT,
+        name TEXT NOT NULL,
+        is_system INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE notes (
+        id TEXT PRIMARY KEY NOT NULL,
+        owner_id TEXT NOT NULL DEFAULT 'local',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT,
+        title TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL DEFAULT '',
+        category_id TEXT NOT NULL,
+        category_source TEXT NOT NULL DEFAULT 'none',
+        ai_suggested_category_id TEXT,
+        source TEXT NOT NULL DEFAULT 'text',
+        status TEXT NOT NULL DEFAULT 'ready',
+        audio_uri TEXT,
+        reminder_at TEXT,
+        reminder_notification_id TEXT,
+        keywords TEXT NOT NULL DEFAULT '[]',
+        search_text TEXT NOT NULL DEFAULT ''
+      );
+      CREATE INDEX idx_notes_category ON notes (category_id, deleted_at);
+      CREATE INDEX idx_notes_created ON notes (created_at);
+    `);
+    const at = now();
+    const insert = `INSERT INTO categories (id, owner_id, created_at, updated_at, deleted_at, name, is_system) VALUES (?, 'local', ?, ?, NULL, ?, ?)`;
+    await db.runAsync(insert, UNSORTED_ID, at, at, UNSORTED_NAME, 1);
+    for (const name of DEFAULT_CATEGORIES) await db.runAsync(insert, newId(), at, at, name, 0);
+  },
+  // 2: tiny key-value settings (onboarding flag etc.)
+  async (db) => {
+    await db.execAsync(`CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);`);
+  },
+];
+
+async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
+  await db.execAsync(`CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);`);
+  const row = await db.getFirstAsync<{ version: number }>('SELECT version FROM schema_version LIMIT 1');
+  if (!row) await db.runAsync('INSERT INTO schema_version (version) VALUES (0)');
+  const current = row?.version ?? 0;
+  for (let v = current + 1; v <= MIGRATIONS.length; v++) {
+    await db.withTransactionAsync(async () => {
+      await MIGRATIONS[v - 1](db);
+      await db.runAsync('UPDATE schema_version SET version = ?', v);
+    });
+  }
+  // Safety net: Unsorted must always exist, even if something went wrong earlier.
+  const at = now();
+  await db.runAsync(
+    `INSERT OR IGNORE INTO categories (id, owner_id, created_at, updated_at, deleted_at, name, is_system) VALUES (?, 'local', ?, ?, NULL, ?, 1)`,
+    UNSORTED_ID,
+    at,
+    at,
+    UNSORTED_NAME,
+  );
+}
+
+let opening: Promise<SQLite.SQLiteDatabase> | null = null;
+function database(): Promise<SQLite.SQLiteDatabase> {
+  if (!opening) {
+    opening = (async () => {
+      const db = await SQLite.openDatabaseAsync(DB_NAME);
+      await db.execAsync('PRAGMA journal_mode = WAL;');
+      await migrate(db);
+      return db;
+    })();
+    opening.catch(() => {
+      opening = null; // allow a retry on the next call
+    });
+  }
+  return opening;
+}
 
 /** Call once at app start (root _layout). Creates tables, runs migrations, seeds defaults. Safe to call twice. */
 export async function init(): Promise<void> {
-  if (ready) return;
-  ready = true;
-  categories = [
-    { ...sync(UNSORTED_ID), name: UNSORTED_NAME, isSystem: true },
-    ...['University', 'Personal', 'Work', 'Ideas', 'Errands', 'Family'].map((name) => ({ ...sync(), name, isSystem: false })),
-  ];
-  // TODO(A): drop the sample notes once real capture works.
-  const cat = (name: string) => categories.find((c) => c.name === name)!.id;
-  notes = [
-    sample('Lecture review', 'Review my lecture notes tomorrow at 9 am.', cat('University'), '2026-11-14T09:00:00Z'),
-    sample('Study group meeting', 'عندي meeting مع التيم بكرة الساعة 10', cat('University'), '2026-11-13T18:00:00Z'),
-    sample('Project meeting', 'Plan the project meeting agenda.', cat('Work'), '2026-11-14T15:00:00Z'),
-  ];
+  await database();
   changed();
 }
-function sample(title: string, body: string, categoryId: ID, at: string): Note {
-  return { ...blankNote(), ...sync(newId(), at), title, body, categoryId, categorySource: 'user', status: 'ready' };
+
+// ---- row mapping ----
+type CategoryRow = {
+  id: string;
+  owner_id: 'local';
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  name: string;
+  is_system: number;
+};
+type NoteRow = {
+  id: string;
+  owner_id: 'local';
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  title: string;
+  body: string;
+  category_id: string;
+  category_source: string;
+  ai_suggested_category_id: string | null;
+  source: string;
+  status: string;
+  audio_uri: string | null;
+  reminder_at: string | null;
+  reminder_notification_id: string | null;
+  keywords: string;
+};
+
+const toCategory = (r: CategoryRow): Category => ({
+  id: r.id,
+  ownerId: 'local',
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  deletedAt: r.deleted_at,
+  name: r.name,
+  isSystem: r.is_system === 1,
+});
+
+function parseKeywords(json: string): string[] {
+  try {
+    const v = JSON.parse(json);
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
 }
+
+const toNote = (r: NoteRow): Note => ({
+  id: r.id,
+  ownerId: 'local',
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  deletedAt: r.deleted_at,
+  title: r.title,
+  body: r.body,
+  categoryId: r.category_id,
+  categorySource: r.category_source as CategorySource,
+  aiSuggestedCategoryId: r.ai_suggested_category_id,
+  source: r.source as Note['source'],
+  status: r.status as NoteStatus,
+  audioUri: r.audio_uri,
+  reminderAt: r.reminder_at,
+  reminderNotificationId: r.reminder_notification_id,
+  keywords: parseKeywords(r.keywords),
+});
+
 function blankNote(): Omit<Note, keyof SyncFields> {
   return {
     title: '',
@@ -73,51 +216,116 @@ function blankNote(): Omit<Note, keyof SyncFields> {
   };
 }
 
-const live = <T extends SyncFields>(rows: T[]) => rows.filter((r) => r.deletedAt === null);
-const newestFirst = (a: Note, b: Note) => b.createdAt.localeCompare(a.createdAt);
+/** Drops keys whose value is undefined, so `{ title: undefined }` means "no change", not "erase". */
+function defined<T extends object>(obj: T): T {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
+}
+
+const searchTextOf = (n: Pick<Note, 'title' | 'body' | 'keywords'>) => normalize(`${n.title} ${n.body} ${n.keywords.join(' ')}`);
+
+async function readNote(db: SQLite.SQLiteDatabase, id: ID, includeDeleted = false): Promise<Note | null> {
+  const row = await db.getFirstAsync<NoteRow>(
+    `SELECT * FROM notes WHERE id = ? ${includeDeleted ? '' : 'AND deleted_at IS NULL'}`,
+    id,
+  );
+  return row ? toNote(row) : null;
+}
+
+async function writeNote(db: SQLite.SQLiteDatabase, n: Note): Promise<void> {
+  await db.runAsync(
+    `UPDATE notes SET updated_at = ?, deleted_at = ?, title = ?, body = ?, category_id = ?, category_source = ?,
+       ai_suggested_category_id = ?, source = ?, status = ?, audio_uri = ?, reminder_at = ?,
+       reminder_notification_id = ?, keywords = ?, search_text = ? WHERE id = ?`,
+    n.updatedAt,
+    n.deletedAt,
+    n.title,
+    n.body,
+    n.categoryId,
+    n.categorySource,
+    n.aiSuggestedCategoryId,
+    n.source,
+    n.status,
+    n.audioUri,
+    n.reminderAt,
+    n.reminderNotificationId,
+    JSON.stringify(n.keywords),
+    searchTextOf(n),
+    n.id,
+  );
+}
 
 // ---- categories ----
 
 /** Unsorted first, then the rest by name. */
 export async function getCategories(): Promise<CategoryWithCount[]> {
-  const counts = new Map<ID, number>();
-  live(notes).forEach((n) => counts.set(n.categoryId, (counts.get(n.categoryId) ?? 0) + 1));
-  return live(categories)
-    .sort((a, b) => Number(b.isSystem) - Number(a.isSystem) || a.name.localeCompare(b.name))
-    .map((c) => ({ ...c, noteCount: counts.get(c.id) ?? 0 }));
+  const db = await database();
+  const rows = await db.getAllAsync<CategoryRow & { note_count: number }>(
+    `SELECT c.*, COUNT(n.id) AS note_count
+       FROM categories c
+       LEFT JOIN notes n ON n.category_id = c.id AND n.deleted_at IS NULL
+      WHERE c.deleted_at IS NULL
+      GROUP BY c.id`,
+  );
+  return rows
+    .map((r) => ({ ...toCategory(r), noteCount: r.note_count }))
+    .sort((a, b) => Number(b.isSystem) - Number(a.isSystem) || a.name.localeCompare(b.name));
 }
 
 export async function getCategory(id: ID): Promise<Category | null> {
-  return live(categories).find((c) => c.id === id) ?? null;
+  const db = await database();
+  const row = await db.getFirstAsync<CategoryRow>('SELECT * FROM categories WHERE id = ? AND deleted_at IS NULL', id);
+  return row ? toCategory(row) : null;
+}
+
+async function nameTaken(db: SQLite.SQLiteDatabase, name: string, exceptId?: ID): Promise<boolean> {
+  const rows = await db.getAllAsync<{ id: string; name: string }>('SELECT id, name FROM categories WHERE deleted_at IS NULL');
+  const target = normalize(name);
+  return rows.some((r) => r.id !== exceptId && normalize(r.name) === target);
 }
 
 /** Throws if the name is empty or already used (case-insensitive). */
 export async function addCategory(name: string): Promise<Category> {
+  const db = await database();
   const clean = name.trim();
   if (!clean) throw new Error('Category name is empty');
-  if (live(categories).some((c) => normalize(c.name) === normalize(clean))) throw new Error('Category already exists');
+  if (await nameTaken(db, clean)) throw new Error('Category already exists');
   const c: Category = { ...sync(), name: clean, isSystem: false };
-  categories = [...categories, c];
+  await db.runAsync(
+    `INSERT INTO categories (id, owner_id, created_at, updated_at, deleted_at, name, is_system) VALUES (?, 'local', ?, ?, NULL, ?, 0)`,
+    c.id,
+    c.createdAt,
+    c.updatedAt,
+    c.name,
+  );
   changed();
   return c;
 }
 
 /** Throws for Unsorted or a duplicate name. */
 export async function renameCategory(id: ID, name: string): Promise<void> {
+  const db = await database();
   const clean = name.trim();
   if (id === UNSORTED_ID) throw new Error('Unsorted cannot be renamed');
   if (!clean) throw new Error('Category name is empty');
-  if (live(categories).some((c) => c.id !== id && normalize(c.name) === normalize(clean))) throw new Error('Category already exists');
-  categories = categories.map((c) => (c.id === id ? { ...c, name: clean, updatedAt: now() } : c));
+  if (await nameTaken(db, clean, id)) throw new Error('Category already exists');
+  await db.runAsync('UPDATE categories SET name = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL', clean, now(), id);
   changed();
 }
 
 /** Soft-deletes the category; its notes move to Unsorted. Throws for Unsorted. */
 export async function deleteCategory(id: ID): Promise<void> {
   if (id === UNSORTED_ID) throw new Error('Unsorted cannot be deleted');
+  const db = await database();
   const at = now();
-  categories = categories.map((c) => (c.id === id ? { ...c, deletedAt: at, updatedAt: at } : c));
-  notes = notes.map((n) => (n.categoryId === id ? { ...n, categoryId: UNSORTED_ID, categorySource: 'none', updatedAt: at } : n));
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE categories SET deleted_at = ?, updated_at = ? WHERE id = ?', at, at, id);
+    await db.runAsync(
+      `UPDATE notes SET category_id = ?, category_source = 'user', updated_at = ? WHERE category_id = ?`,
+      UNSORTED_ID,
+      at,
+      id,
+    );
+  });
   changed();
 }
 
@@ -125,11 +333,17 @@ export async function deleteCategory(id: ID): Promise<void> {
 
 /** Newest first. */
 export async function getNotesByCategory(categoryId: ID): Promise<Note[]> {
-  return live(notes).filter((n) => n.categoryId === categoryId).sort(newestFirst);
+  const db = await database();
+  const rows = await db.getAllAsync<NoteRow>(
+    'SELECT * FROM notes WHERE category_id = ? AND deleted_at IS NULL ORDER BY created_at DESC',
+    categoryId,
+  );
+  return rows.map(toNote);
 }
 
 export async function getNote(id: ID): Promise<Note | null> {
-  return live(notes).find((n) => n.id === id) ?? null;
+  const db = await database();
+  return readNote(db, id);
 }
 
 /**
@@ -137,25 +351,38 @@ export async function getNote(id: ID): Promise<Note | null> {
  * Retries pass the same id, so they never create duplicates.
  */
 export async function saveNote(input: NewNote): Promise<Note> {
-  const existing = input.id ? notes.find((n) => n.id === input.id) : undefined;
-  if (existing) return existing;
-  const note: Note = { ...blankNote(), ...input, ...sync(input.id) };
-  notes = [note, ...notes];
+  const db = await database();
+  if (input.id) {
+    const existing = await readNote(db, input.id, true);
+    if (existing) return existing;
+  }
+  const note: Note = { ...blankNote(), ...defined(input), ...sync(input.id) };
+  await db.runAsync(
+    `INSERT OR IGNORE INTO notes (id, owner_id, created_at, updated_at, deleted_at, category_id) VALUES (?, 'local', ?, ?, NULL, ?)`,
+    note.id,
+    note.createdAt,
+    note.updatedAt,
+    note.categoryId,
+  );
+  await writeNote(db, note);
   changed();
   return note;
 }
 
 export async function updateNote(id: ID, patch: NotePatch): Promise<Note> {
-  let updated: Note | undefined;
-  notes = notes.map((n) => (n.id === id ? (updated = { ...n, ...patch, updatedAt: now() }) : n));
-  if (!updated) throw new Error(`Note ${id} not found`);
+  const db = await database();
+  const existing = await readNote(db, id, true);
+  if (!existing) throw new Error(`Note ${id} not found`);
+  const updated: Note = { ...existing, ...defined(patch), updatedAt: now() };
+  await writeNote(db, updated);
   changed();
   return updated;
 }
 
 export async function deleteNote(id: ID): Promise<void> {
+  const db = await database();
   const at = now();
-  notes = notes.map((n) => (n.id === id ? { ...n, deletedAt: at, updatedAt: at } : n));
+  await db.runAsync('UPDATE notes SET deleted_at = ?, updated_at = ? WHERE id = ?', at, at, id);
   changed();
 }
 
@@ -163,24 +390,51 @@ export async function deleteNote(id: ID): Promise<void> {
 export async function searchNotes(query: string): Promise<Note[]> {
   const q = normalize(query);
   if (!q) return [];
-  return live(notes)
-    .filter((n) => normalize(`${n.title} ${n.body} ${n.keywords.join(' ')}`).includes(q))
-    .sort(newestFirst);
+  const db = await database();
+  const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const rows = await db.getAllAsync<NoteRow>(
+    `SELECT * FROM notes WHERE deleted_at IS NULL AND search_text LIKE ? ESCAPE '\\' ORDER BY created_at DESC`,
+    like,
+  );
+  return rows.map(toNote);
 }
 
 /** Notes the offline queue still has to finish: untranscribed, or never categorized. Oldest first. */
 export async function getUnfinishedNotes(): Promise<Note[]> {
-  return live(notes)
-    .filter((n) => n.status === 'pending' || n.categorySource === 'none')
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const db = await database();
+  const rows = await db.getAllAsync<NoteRow>(
+    `SELECT * FROM notes WHERE deleted_at IS NULL AND (status = 'pending' OR category_source = 'none') ORDER BY created_at ASC`,
+  );
+  return rows.map(toNote);
 }
 
 /** Most recent notes where the user overrode the AI, as few-shot examples for /categorize. */
 export async function getRecentCorrections(limit = 5): Promise<Correction[]> {
-  const names = new Map(categories.map((c) => [c.id, c.name]));
-  return live(notes)
-    .filter((n) => n.aiSuggestedCategoryId !== null && n.aiSuggestedCategoryId !== n.categoryId)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, limit)
-    .map((n) => ({ text: n.body.slice(0, 300), category: names.get(n.categoryId) ?? UNSORTED_NAME }));
+  const db = await database();
+  const rows = await db.getAllAsync<{ body: string; name: string | null }>(
+    `SELECT n.body AS body, c.name AS name
+       FROM notes n
+       LEFT JOIN categories c ON c.id = n.category_id
+      WHERE n.deleted_at IS NULL
+        AND n.ai_suggested_category_id IS NOT NULL
+        AND n.ai_suggested_category_id <> n.category_id
+      ORDER BY n.updated_at DESC
+      LIMIT ?`,
+    limit,
+  );
+  return rows.map((r) => ({ text: r.body.slice(0, 300), category: r.name ?? UNSORTED_NAME }));
+}
+
+// ---- settings (tiny key-value store; Person C uses it for onboarding) ----
+
+/** Returns null if the key was never set. */
+export async function getSetting(key: string): Promise<string | null> {
+  const db = await database();
+  const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
+  return row?.value ?? null;
+}
+
+export async function setSetting(key: string, value: string): Promise<void> {
+  const db = await database();
+  await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, value);
 }

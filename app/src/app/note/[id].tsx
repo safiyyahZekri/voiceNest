@@ -1,42 +1,98 @@
 // Figma 07 · Edit saved note, with 08 · Reminder and 09 · Choose categories as bottom sheets
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { TimePicker, reminderLabel } from '@/components/time-picker';
 import { CategoryChoice, IconSquare, NoteEditor, Page, Pill, PrimaryButton, Sheet, TopBar } from '@/components/ui';
-import { categories, categoryName, updateNote, useStore } from '@/data/store';
+import { useCategories, useNote } from '@/lib/hooks';
+import { discard, organize } from '@/lib/notes-service';
+import { UNSORTED_ID } from '@/lib/types';
 import { colors, fonts, lh } from '@/theme';
 
-const REMINDERS = ['Tonight · 8:00 PM', 'Tomorrow · 9:00 AM', 'Next Monday · 9:00 AM'];
+/** Quick presets as real dates. Past ones are dropped (e.g. "Tonight" after 8 PM). */
+function makePresets(): { label: string; date: Date }[] {
+  const at = (days: number, hour: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    d.setHours(hour, 0, 0, 0);
+    return d;
+  };
+  const monday = at(0, 9);
+  monday.setDate(monday.getDate() + (((8 - monday.getDay()) % 7) || 7)); // next Monday, never today
+  return [
+    { label: 'Tonight · 8:00 PM', date: at(0, 20) },
+    { label: 'Tomorrow · 9:00 AM', date: at(1, 9) },
+    { label: 'Next Monday · 9:00 AM', date: monday },
+  ].filter((p) => p.date.getTime() > Date.now());
+}
 
 export default function NoteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { notes } = useStore();
-  const note = notes.find((n) => n.id === id);
+  const { data: note, loading } = useNote(id);
+  const { data: categoriesData } = useCategories();
+  const categories = categoriesData ?? [];
 
-  const [title, setTitle] = useState(note?.title ?? '');
-  const [body, setBody] = useState(note?.body ?? '');
-  const [categoryId, setCategoryId] = useState(note?.categoryId ?? 'personal');
-  const [reminder, setReminder] = useState(note?.reminder);
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [categoryId, setCategoryId] = useState<string>(UNSORTED_ID);
+  const [reminderAt, setReminderAt] = useState<string | null>(null); // ISO, the real time
   const [sheet, setSheet] = useState<'none' | 'category' | 'reminder'>('none');
   const [manual, setManual] = useState(false);
+  const presets = useMemo(makePresets, []);
+
+  // Fill the form once, when the note first arrives from the database.
+  const hydrated = useRef(false);
+  useEffect(() => {
+    if (note && !hydrated.current) {
+      hydrated.current = true;
+      setTitle(note.title);
+      setBody(note.body);
+      setCategoryId(note.categoryId);
+      setReminderAt(note.reminderAt);
+    }
+  }, [note]);
+
   // Pick up text added by "Add recording" (Figma 10) when we come back to this screen.
   useEffect(() => {
-    if (note) setBody(note.body);
+    if (note && hydrated.current) setBody(note.body);
   }, [note?.body]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!note) {
     return (
       <Page header={<TopBar title="Edit note" />}>
-        <Text style={st.missing}>This note was not found.</Text>
+        {loading ? null : <Text style={st.missing}>This note was not found.</Text>}
       </Page>
     );
   }
 
-  const save = () => {
-    updateNote(note.id, { title, body, categoryId, reminder });
+  const categoryName = categories.find((c) => c.id === categoryId)?.name ?? 'Unsorted';
+  const reminderText = reminderAt ? reminderLabel(new Date(reminderAt)) : null;
+
+  const persist = () => organize(note.id, { categoryId, title, body, reminderAt });
+
+  const save = async () => {
+    await persist();
     router.back();
+  };
+
+  const addRecording = async () => {
+    await persist(); // keep edits before leaving
+    router.push({ pathname: '/recording', params: { append: note.id } });
+  };
+
+  const confirmDelete = () => {
+    Alert.alert('Delete this note?', 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          await discard(note.id);
+          router.back();
+        },
+      },
+    ]);
   };
 
   return (
@@ -46,31 +102,31 @@ export default function NoteScreen() {
           header={<TopBar title="Edit note" />}
           actions={
             <View style={{ flexDirection: 'row', gap: 12 }}>
-              <IconSquare
-                icon="mic"
-                label="Add recording"
-                onPress={() => {
-                  updateNote(note.id, { title, body, categoryId, reminder }); // keep edits
-                  router.push(`/recording?append=${note.id}`);
-                }}
-              />
+              <IconSquare icon="mic" label="Add recording" onPress={addRecording} />
               <PrimaryButton label="Save" onPress={save} />
             </View>
           }
         >
           <View style={st.row}>
-            <Pressable onPress={() => {
+            <Pressable
+              onPress={() => {
                 setManual(false);
                 setSheet('reminder');
-              }} style={st.bell} accessibilityLabel="Set reminder">
-              <Feather name="bell" size={22} color={reminder ? colors.primary : colors.secondary} />
+              }}
+              style={st.bell}
+              accessibilityLabel="Set reminder"
+            >
+              <Feather name="bell" size={22} color={reminderAt ? colors.primary : colors.secondary} />
             </Pressable>
             <Pressable onPress={() => setSheet('category')} style={st.catBtn} accessibilityLabel="Choose category">
-              <Text style={st.catText}>{categoryName(categoryId)}</Text>
+              <Text style={st.catText}>{categoryName}</Text>
               <Feather name="chevron-down" size={20} color={colors.secondary} />
             </Pressable>
+            <Pressable onPress={confirmDelete} style={st.bell} accessibilityLabel="Delete note">
+              <Feather name="trash-2" size={22} color={colors.secondary} />
+            </Pressable>
           </View>
-          {reminder ? <Text style={st.reminder}>Reminder: {reminder}</Text> : null}
+          {reminderText ? <Text style={st.reminder}>Reminder: {reminderText}</Text> : null}
           <TextInput value={title} onChangeText={setTitle} style={st.title} placeholder="Title" placeholderTextColor={colors.secondary} />
           <NoteEditor value={body} onChangeText={setBody} />
         </Page>
@@ -92,26 +148,37 @@ export default function NoteScreen() {
       {sheet === 'reminder' ? (
         <Sheet title="Remind me" onClose={() => setSheet('none')}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {REMINDERS.map((r) => (
+            {presets.map((p) => (
               <Pill
-                key={r}
-                text={r}
-                selected={!manual && reminder === r}
+                key={p.label}
+                text={p.label}
+                selected={!manual && reminderAt === p.date.toISOString()}
                 onPress={() => {
                   setManual(false);
-                  setReminder(r);
+                  setReminderAt(p.date.toISOString());
                 }}
               />
             ))}
-            <Pill text="Pick a time" selected={manual} onPress={() => setManual(true)} />
+            <Pill
+              text="Pick a time"
+              selected={manual}
+              onPress={() => {
+                if (!reminderAt) {
+                  const d = new Date(Date.now() + 60 * 60 * 1000);
+                  d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
+                  setReminderAt(d.toISOString()); // same default the picker shows
+                }
+                setManual(true);
+              }}
+            />
           </View>
-          {manual ? <TimePicker onChange={(d) => setReminder(reminderLabel(d))} /> : null}
-          {reminder ? <Text style={st.reminder}>Reminder: {reminder}</Text> : null}
+          {manual ? <TimePicker initial={reminderAt ? new Date(reminderAt) : undefined} onChange={(d) => setReminderAt(d.toISOString())} /> : null}
+          {reminderText ? <Text style={st.reminder}>Reminder: {reminderText}</Text> : null}
           <View style={{ flexDirection: 'row', gap: 12, marginTop: 8 }}>
-            {reminder ? (
+            {reminderAt ? (
               <Pressable
                 onPress={() => {
-                  setReminder(undefined);
+                  setReminderAt(null);
                   setManual(false);
                 }}
                 style={st.clear}

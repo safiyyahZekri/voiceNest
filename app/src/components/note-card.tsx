@@ -1,10 +1,18 @@
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { categoryName, formatDate, type Note } from '@/data/store';
+import { useCategories } from '@/lib/hooks';
+import type { Note } from '@/lib/types';
 import { colors, fonts, lh } from '@/theme';
 import { Tag } from './ui';
 
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+function CategoryTag({ id }: { id: string }) {
+  const { data } = useCategories();
+  return <Tag text={data?.find((c) => c.id === id)?.name ?? ''} />;
+}
 const hasArabic = (t: string) => /[؀-ۿ]/.test(t);
 
 /** Splits text so the search term can be bolded in accent colour (Figma 11 · Search results). */
@@ -28,20 +36,21 @@ function Highlight({ text, term }: { text: string; term?: string }) {
 
 export function NoteCard({ note, showCategory, term }: { note: Note; showCategory?: boolean; term?: string }) {
   const firstLine = note.body.split('\n')[0];
+  const title = note.title || 'Untitled note'; // voice notes have no title until they're organized
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/note/[id]', params: { id: note.id } })}
       style={({ pressed }) => [st.card, pressed && { opacity: 0.8 }]}
-      accessibilityLabel={`Open ${note.title}`}
+      accessibilityLabel={`Open ${title}`}
     >
-      <Text style={st.title} numberOfLines={1}>{note.title}</Text>
+      <Text style={st.title} numberOfLines={1}>{title}</Text>
       <Highlight text={firstLine} term={term} />
       <View style={st.footer}>
-        {showCategory ? <Tag text={categoryName(note.categoryId)} /> : <Text style={st.date}>{formatDate(note.createdAt)}</Text>}
+        {showCategory ? <CategoryTag id={note.categoryId} /> : <Text style={st.date}>{formatDate(note.createdAt)}</Text>}
         <View style={{ flex: 1 }} />
         {showCategory ? <Text style={st.date}>{formatDate(note.createdAt)}</Text> : null}
-        {!showCategory && note.fromVoice ? <Feather name="activity" size={18} color={colors.secondary} /> : null}
-        {!showCategory && note.reminder ? <Feather name="bell" size={16} color={colors.secondary} style={{ marginLeft: 8 }} /> : null}
+        {!showCategory && note.source === 'voice' ? <Feather name="activity" size={18} color={colors.secondary} /> : null}
+        {!showCategory && note.reminderAt ? <Feather name="bell" size={16} color={colors.secondary} style={{ marginLeft: 8 }} /> : null}
       </View>
     </Pressable>
   );
