@@ -17,7 +17,31 @@ Without a backend URL the app uses fake transcription and categorization, so eve
 ```
 EXPO_PUBLIC_API_URL=https://<our-deployment>.vercel.app
 ```
-(No API keys in the app. Keys live only in `api/.env` and in Vercel.)
+(No API keys in the app. Keys live only in `api/.env` and in Vercel.) Restart with `npx expo start -c` after changing it.
+
+## Run the backend
+
+Deployed URL: `https://<our-deployment>.vercel.app` (Person B fills this in after the first deploy)
+
+```
+cd api
+npm install
+cp .env.example .env      # then paste COHERE_API_KEY and GROQ_API_KEY into .env
+npm run dev               # http://localhost:3000/api/v1/transcribe and /api/v1/categorize
+npm test                  # unit tests, no keys needed
+npm run smoke -- http://localhost:3000 clips/ar.m4a clips/en.m4a clips/mixed.m4a
+```
+To point a phone at your laptop's local server, use your laptop's LAN IP in `app/.env.local` (e.g. `http://192.168.1.20:3000`), not `localhost`.
+
+**Deploy (Vercel):** import the GitHub repo in Vercel, set **Root Directory = `api`**, add `COHERE_API_KEY` and `GROQ_API_KEY` under Environment Variables, deploy. Optional variables are listed in `api/.env.example` (`TRANSCRIBER=cohere|groq` picks the primary speech-to-text provider, and the other one is the fallback).
+
+Backend layout:
+```
+api/api/v1/transcribe.ts    thin handler → lib/transcription (m4a → mp3 with ffmpeg → Cohere, falls back to Groq Whisper)
+api/api/v1/categorize.ts    thin handler → lib/categorization (Groq Llama, JSON mode)
+api/lib/                    validation, error helper, providers behind TranscriptionService / Categorizer
+api/openapi.yaml            the contract
+```
 
 ## How the code is organized
 
