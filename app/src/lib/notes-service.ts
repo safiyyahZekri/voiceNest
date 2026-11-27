@@ -6,6 +6,7 @@
 // - A category the user picked (categorySource 'user') is never overwritten.
 // - Audio is deleted after transcription.
 import { ApiError, categorizeNote, transcribeAudio } from './api';
+import { deleteAudio } from './audio-files';
 import * as db from './db';
 import { cancelReminder, scheduleReminder } from './reminders-service';
 import { UNSORTED_ID, type ID, type Note } from './types';
@@ -16,8 +17,16 @@ export function captureVoice(audioUri: string): Promise<Note> {
 }
 
 /** Step 1 (typed): save the text right away. */
-export function captureText(text: string): Promise<Note> {
-  return db.saveNote({ source: 'text', status: 'ready', body: text });
+export function captureText(text: string, title = ''): Promise<Note> {
+  return db.saveNote({ source: 'text', status: 'ready', body: text, title });
+}
+
+/** Save edits made on the "Edit new note" screen before the user picks a category. */
+export function saveEdits(noteId: ID, edits: { title?: string; body?: string }): Promise<Note> {
+  return db.updateNote(noteId, {
+    ...(edits.title !== undefined && { title: edits.title }),
+    ...(edits.body !== undefined && { body: edits.body }),
+  });
 }
 
 /**
@@ -130,8 +139,4 @@ async function mustGet(id: ID): Promise<Note> {
   const n = await db.getNote(id);
   if (!n) throw new Error(`Note ${id} not found`);
   return n;
-}
-
-async function deleteAudio(_uri: string): Promise<void> {
-  // TODO(D): replace with deleteAudio from ./audio-files (written by Person C).
 }

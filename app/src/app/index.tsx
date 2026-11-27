@@ -3,16 +3,14 @@ import { Feather } from '@expo/vector-icons';
 import { Redirect, router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Page, SearchBar } from '@/components/ui';
-import { onboarding, setDraft } from '@/data/store';
+// TODO(C/A): onboarding still comes from the mock store until getSetting/setSetting exist in db.ts.
+import { onboarding } from '@/data/store';
 import { colors, fonts, lh } from '@/theme';
 
 export default function Home() {
   if (!onboarding.done) return <Redirect href="/welcome" />;
 
-  const writeNote = () => {
-    setDraft({ title: '', body: '', fromVoice: false });
-    router.push('/new-note?mode=typed');
-  };
+  const writeNote = () => router.push('/new-note?mode=typed');
 
   return (
     <Page
