@@ -6,6 +6,7 @@
 // - A category the user picked (categorySource 'user') is never overwritten.
 // - Audio is deleted after transcription.
 import { ApiError, categorizeNote, transcribeAudio } from './api';
+import { deleteAudio } from './audio-files';
 import * as db from './db';
 import { cancelReminder, scheduleReminder } from './reminders-service';
 import { UNSORTED_ID, type ID, type Note } from './types';
@@ -138,8 +139,4 @@ async function mustGet(id: ID): Promise<Note> {
   const n = await db.getNote(id);
   if (!n) throw new Error(`Note ${id} not found`);
   return n;
-}
-
-async function deleteAudio(_uri: string): Promise<void> {
-  // TODO(D): replace with deleteAudio from ./audio-files (written by Person C).
 }

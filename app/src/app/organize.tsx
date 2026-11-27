@@ -67,20 +67,21 @@ export default function Organize() {
         setRemind(true);
       }
     };
-    if (note.categorySource === 'user') {
-      // Already organized once: start from what the user chose, don't ask the AI again.
-      setSelected(note.categoryId);
-      setSuggesting(false);
-      const saved = futureDate(note.reminderAt);
-      applyPrefill(saved && { date: saved, from: 'saved' });
-      return;
-    }
-    suggest(id)
+    // Already organized once: start from what the user chose, don't ask the AI again.
+    const alreadyOrganized = note.categorySource === 'user';
+    const load: Promise<Suggestion | null> = alreadyOrganized ? Promise.resolve(null) : suggest(id);
+    load
       .then((s) => {
-        setSuggestion(s);
-        if (!touchedCategory.current) setSelected(s.categoryId);
-        const d = futureDate(s.reminderAt);
-        applyPrefill(d && { date: d, from: 'ai' });
+        if (s) {
+          setSuggestion(s);
+          if (!touchedCategory.current) setSelected(s.categoryId);
+          const d = futureDate(s.reminderAt);
+          applyPrefill(d && { date: d, from: 'ai' });
+        } else {
+          if (!touchedCategory.current) setSelected(note.categoryId);
+          const saved = futureDate(note.reminderAt);
+          applyPrefill(saved && { date: saved, from: 'saved' });
+        }
       })
       .catch(() => {})
       .finally(() => setSuggesting(false));
