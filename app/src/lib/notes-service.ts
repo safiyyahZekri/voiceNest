@@ -16,8 +16,16 @@ export function captureVoice(audioUri: string): Promise<Note> {
 }
 
 /** Step 1 (typed): save the text right away. */
-export function captureText(text: string): Promise<Note> {
-  return db.saveNote({ source: 'text', status: 'ready', body: text });
+export function captureText(text: string, title = ''): Promise<Note> {
+  return db.saveNote({ source: 'text', status: 'ready', body: text, title });
+}
+
+/** Save edits made on the "Edit new note" screen before the user picks a category. */
+export function saveEdits(noteId: ID, edits: { title?: string; body?: string }): Promise<Note> {
+  return db.updateNote(noteId, {
+    ...(edits.title !== undefined && { title: edits.title }),
+    ...(edits.body !== undefined && { body: edits.body }),
+  });
 }
 
 /**
