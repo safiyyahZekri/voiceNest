@@ -5,6 +5,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { H1, PrimaryButton, nest, type IconName } from '@/components/ui';
 import { onboarding } from '@/data/store';
+import { requestMicPermission } from '@/lib/use-voice-recorder';
 import { colors, fonts, lh } from '@/theme';
 
 const points: { icon: IconName; text: string }[] = [
@@ -14,10 +15,12 @@ const points: { icon: IconName; text: string }[] = [
 ];
 
 export default function Welcome() {
-  const finish = (typingOnly: boolean) => {
+  const finish = async (typingOnly: boolean) => {
+    // If they say no here, recording.tsx sends them to /mic-error next time they tap the mic.
+    if (!typingOnly) await requestMicPermission();
+    // TODO(C): save with setSetting() once Person A adds it to db.ts (this flag resets on reload).
     onboarding.done = true;
     onboarding.typingOnly = typingOnly;
-    // TODO: ask for mic permission here with expo-audio (requestRecordingPermissionsAsync)
     router.replace('/');
   };
 
