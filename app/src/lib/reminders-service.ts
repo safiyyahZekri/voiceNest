@@ -27,6 +27,8 @@ async function ensureChannel() {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
     name: 'Reminders',
+    // False alarm: AndroidImportance is re-exported via `export *`, which eslint-plugin-import can't follow (tsc checks it).
+    // eslint-disable-next-line import/namespace
     importance: Notifications.AndroidImportance.HIGH,
   });
 }
