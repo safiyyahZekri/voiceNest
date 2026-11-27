@@ -1,8 +1,19 @@
 // Shared building blocks that match the Figma components.
 import { Feather } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
-import type { ComponentProps, ReactNode } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import {
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts, lh, space } from '@/theme';
 
@@ -24,19 +35,38 @@ export function Page({
   scroll?: boolean;
 }) {
   const Body = scroll ? ScrollView : View;
+  const typing = useKeyboardVisible();
   return (
     <SafeAreaView style={s.page} edges={['top', 'bottom']}>
-      {header}
-      <Body
-        style={s.main}
-        contentContainerStyle={scroll ? { paddingBottom: 24 } : undefined}
-        keyboardShouldPersistTaps="handled"
-      >
-        {children}
-      </Body>
-      {actions ? <View style={s.actions}>{actions}</View> : null}
+      {/* Android is edge-to-edge (SDK 58), so the window no longer shrinks for the keyboard:
+          pad the page ourselves on both platforms. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        {header}
+        <Body
+          style={s.main}
+          contentContainerStyle={scroll ? { paddingBottom: 24 } : undefined}
+          keyboardShouldPersistTaps="handled"
+        >
+          {children}
+        </Body>
+        {/* While typing, give the text the room: the buttons come back when the keyboard closes. */}
+        {actions && !typing ? <View style={s.actions}>{actions}</View> : null}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
+}
+
+export function useKeyboardVisible() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setVisible(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return visible;
 }
 
 /* ---------- Header with round back button, title, and "voiceNest" ---------- */
@@ -159,6 +189,7 @@ export function EditingToolbar({ onDone }: { onDone?: () => void }) {
 
 /* ---------- Note editor card ---------- */
 export function NoteEditor({ value, onChangeText }: { value: string; onChangeText: (t: string) => void }) {
+  const typing = useKeyboardVisible();
   return (
     <View style={s.editor}>
       <TextInput
@@ -170,7 +201,7 @@ export function NoteEditor({ value, onChangeText }: { value: string; onChangeTex
         placeholder="Start typing…"
         placeholderTextColor={colors.secondary}
       />
-      <EditingToolbar />
+      {typing ? null : <EditingToolbar />}
     </View>
   );
 }

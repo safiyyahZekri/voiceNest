@@ -31,6 +31,22 @@ function futureDate(iso?: string | null): Date | null {
   const d = new Date(iso);
   return !Number.isNaN(d.getTime()) && d.getTime() > Date.now() ? d : null;
 }
+const AI_WAIT_MS = 8000;
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
 function fallbackTitle(body: string) {
   const words = body.trim().split(/\s+/).slice(0, 5).join(' ');
   return words || 'Untitled note';
@@ -69,7 +85,8 @@ export default function Organize() {
     };
     // Already organized once: start from what the user chose, don't ask the AI again.
     const alreadyOrganized = note.categorySource === 'user';
-    const load: Promise<Suggestion | null> = alreadyOrganized ? Promise.resolve(null) : suggest(id);
+    // Never make the user wait more than a few seconds: after that, Unsorted (they can still pick).
+    const load: Promise<Suggestion | null> = alreadyOrganized ? Promise.resolve(null) : withTimeout(suggest(id), AI_WAIT_MS);
     load
       .then((s) => {
         if (s) {
@@ -122,7 +139,8 @@ export default function Organize() {
   const label = when ? reminderLabel(when) : 'Choose a day and time below';
 
   const save = async () => {
-    if (saving || !note) return;
+    // Saving before the AI answers used to file everything under the placeholder (Unsorted).
+    if (saving || suggesting || !note) return;
     if (remind && (!when || when.getTime() <= Date.now())) {
       setError(when ? 'That time has already passed. Pick a later one.' : 'Choose a time for your reminder.');
       return;
@@ -161,7 +179,11 @@ export default function Organize() {
       scroll
       actions={
         <View style={{ flexDirection: 'row' }}>
-          <PrimaryButton label="Save" onPress={save} style={saving ? { opacity: 0.6 } : undefined} />
+          <PrimaryButton
+            label={suggesting ? 'Finding a category…' : 'Save'}
+            onPress={save}
+            style={saving || suggesting ? { opacity: 0.6 } : undefined}
+          />
         </View>
       }
     >
