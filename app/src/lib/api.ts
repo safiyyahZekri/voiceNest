@@ -1,6 +1,7 @@
 // The app's only door to the backend. Owner: Person B.
 // Contract: api/openapi.yaml. With no EXPO_PUBLIC_API_URL set, every call returns a fake answer
 // so the rest of the team can build the full flow first.
+import { readAudioBase64 } from './audio-files';
 import { API_BASE_URL, DEFAULT_SPEECH_LANGUAGE, USE_FAKE_API } from './config';
 import {
   UNSORTED_NAME,
@@ -61,8 +62,13 @@ export async function transcribeAudio(fileUri: string, language: SpeechLanguage 
     await delay(1500);
     return { text: 'عندي meeting مع التيم بكرة الساعة 10، ولازم أراجع ال lecture notes قبلها.', provider: 'cohere' };
   }
-  // TODO(B): replace readBase64 with readAudioBase64 from ./audio-files (written by Person C).
-  const audioBase64 = await readBase64(fileUri);
+  let audioBase64: string;
+  try {
+    audioBase64 = await readAudioBase64(fileUri);
+  } catch (e) {
+    // The recording file is gone or unreadable: retrying won't help, so don't report it as a network error.
+    throw new ApiError('audio_missing', `Could not read the recording: ${String(e)}`);
+  }
   return post<TranscribeRequest, TranscribeResponse>('/api/v1/transcribe', { audioBase64, mimeType: 'audio/m4a', language }, 60000);
 }
 
@@ -83,10 +89,6 @@ export async function categorizeNote(req: Omit<CategorizeRequest, 'now'>): Promi
 // ---- helpers ----
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function readBase64(_fileUri: string): Promise<string> {
-  throw new ApiError('not_implemented', 'readBase64 is not written yet (Person B)');
-}
 
 /** Local time with offset, e.g. 2026-11-27T21:30:00+02:00. */
 function localIsoNow() {
