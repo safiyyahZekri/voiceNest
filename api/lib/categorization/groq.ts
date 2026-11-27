@@ -7,7 +7,11 @@ import { buildMessages } from './prompt';
 
 export class GroqCategorizer implements Categorizer {
   readonly name = 'groq';
-  constructor(private model = process.env.GROQ_CHAT_MODEL || 'llama-3.3-70b-versatile') {}
+  constructor(private model = process.env.GROQ_CHAT_MODEL || 'openai/gpt-oss-120b') {}
+
+  private get isReasoning() {
+    return this.model.startsWith('openai/gpt-oss');
+  }
 
   async categorize(req: CategorizeRequest): Promise<CategorizeResponse> {
     const key = requireEnv('GROQ_API_KEY');
@@ -22,7 +26,10 @@ export class GroqCategorizer implements Categorizer {
           messages: buildMessages(req),
           response_format: { type: 'json_object' },
           temperature: 0,
-          max_tokens: 800,
+          // gpt-oss models "think" first and that counts toward the limit, so give them room
+          // and keep the thinking short. Llama models reject reasoning_effort, so only send it to gpt-oss.
+          max_completion_tokens: this.isReasoning ? 3000 : 800,
+          ...(this.isReasoning ? { reasoning_effort: 'low' } : {}),
         }),
       },
       20000,

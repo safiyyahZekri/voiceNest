@@ -38,7 +38,7 @@ To point a phone at your laptop's local server, use your laptop's LAN IP in `app
 Backend layout:
 ```
 api/api/v1/transcribe.ts    thin handler → lib/transcription (m4a → mp3 with ffmpeg → Cohere, falls back to Groq Whisper)
-api/api/v1/categorize.ts    thin handler → lib/categorization (Groq Llama, JSON mode)
+api/api/v1/categorize.ts    thin handler → lib/categorization (Groq, JSON mode; model set by GROQ_CHAT_MODEL)
 api/lib/                    validation, error helper, providers behind TranscriptionService / Categorizer
 api/openapi.yaml            the contract
 ```
