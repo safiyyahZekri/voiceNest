@@ -1,1 +1,85 @@
 # VoiceNest
+
+Voice-first notes for Egyptian Arabic, English, or a mix. Speak or type an idea, the AI suggests one of **your own** categories, and you can set a reminder.
+
+HCI course project, Fall 2026, Computer and Systems Engineering, Alexandria University.
+
+## Run the app
+
+```
+cd app
+npm install
+npx expo start
+```
+Scan the QR code with Expo Go. If your phone can't connect, use `npx expo start --tunnel`. Don't run `npm run reset-project`.
+
+Without a backend URL the app uses fake transcription and categorization, so everything works offline. To use the real backend, create `app/.env.local` with:
+```
+EXPO_PUBLIC_API_URL=https://<our-deployment>.vercel.app
+```
+(No API keys in the app. Keys live only in `api/.env` and in Vercel.)
+
+## How the code is organized
+
+```
+app/src/app/        screens (UI only)
+app/src/lib/
+  types.ts            shared types: the contract everyone codes against
+  hooks.ts            read hooks for screens (useCategories, useNote, useSearch, ...)
+  notes-service.ts    capture → transcribe → organize, and the offline queue
+  reminders-service.ts local reminders
+  db.ts               the only code that touches storage (in memory now, expo-sqlite later)
+  api.ts              the only code that calls the backend
+  config.ts           backend URL and constants
+  normalize.ts        Arabic-aware search normalization
+api/openapi.yaml    backend contract (write this before the code)
+```
+Screens read through `hooks.ts` and write through `notes-service.ts` (notes) or `db.ts` (categories). They never call `fetch` or SQLite directly. `app/src/data/store.ts` is the old prototype store: move your screens off it, and Person A deletes it once nothing imports it.
+
+## Team agreements
+
+- **Ids are UUIDs** made on the phone (`newId()`). Every row has `createdAt`, `updatedAt`, `deletedAt` (soft delete) and `ownerId = "local"`.
+- **Unsorted is a real category** with a fixed id (`UNSORTED_ID`). It's created on first launch and can't be renamed or deleted. Deleting a category moves its notes to Unsorted.
+- **Never block capture.** A note is saved the moment it's recorded or typed (`captureVoice` / `captureText`), before any network call. If transcription fails, the note stays `pending` and the offline queue finishes it later.
+- **Retries reuse the note's id**, so nothing is duplicated. **A category the user picked is never overwritten** by the AI. **Audio is deleted** after transcription.
+- **Screens pass the note id, not the text:**
+  - `/recording` → `/transcribing?noteId=…` → `/new-note?noteId=…` → `/organize?noteId=…`
+  - Offline or the API failed: `/saved-offline?noteId=…`
+  - Typed note: `/new-note?mode=typed`
+  - Add a recording to a saved note: `/recording?append=<noteId>`
+- **Reminders store the real time** (`reminderAt`, ISO), not a label.
+- **"Did the user change the AI's suggestion"** is `aiSuggestedCategoryId !== categoryId` (helper `aiChanged()`), for Milestone 3.
+- **Backend** (full contract in `api/openapi.yaml`):
+  - `POST /api/v1/transcribe` takes `{ audioBase64, mimeType: "audio/m4a", language: "ar" | "en" }` and returns `{ text, provider }`. The server converts m4a to mp3 with ffmpeg, calls Cohere, and falls back to Groq Whisper on rate limits.
+  - `POST /api/v1/categorize` takes `{ text, categories, corrections, now }` and returns `{ category, reminderAt, cleanedText, title, keywords }`. Uses Groq. `category` is always one of `categories` or `"Unsorted"`.
+  - Every error is `{ "error": { "code", "message" } }`.
+- **Arabic in the UI is Egyptian dialect**, not MSA.
+
+## Who owns what
+
+Only the owner edits these files. Need a change in someone else's file? Message them.
+
+| | Person | Files |
+|---|---|---|
+| **A** | Database and categories | `lib/db.ts`, `lib/hooks.ts`, `categories.tsx`, `category/[id].tsx`, `note/[id].tsx` |
+| **B** | Backend | `api/`, `lib/api.ts`, `lib/config.ts`, this README's run section |
+| **C** | Voice | `recording.tsx`, `transcribing.tsx`, `mic-error.tsx`, `welcome.tsx` (mic permission), `lib/use-voice-recorder.ts` |
+| **D** | Text, save flow, reminders | `new-note.tsx`, `organize.tsx`, `index.tsx`, `search.tsx`, `saved-offline.tsx`, `lib/notes-service.ts`, `lib/reminders-service.ts` |
+| all | Ask the group first | `lib/types.ts`, `_layout.tsx`, `components/`, `theme/`, `package.json` |
+
+Install new libraries only with `npx expo install <name>`, and tell the others first (to avoid `package-lock.json` conflicts). Everything must run in **Expo Go**.
+
+## Git workflow
+
+1. `git switch main && git pull`, then `git switch -c a-database` (or `b-backend`, `c-voice`, `d-text-flow`).
+2. Commit often, and push with `git push -u origin <branch>`.
+3. Before opening a pull request, run `npx tsc --noEmit` in `app/`.
+4. Merge order: A and B first, then C and D. Everyone pulls `main` after each merge.
+
+## Repo layout
+
+```
+/app              Expo app (Expo SDK 58, expo-router, TypeScript)
+/api              Vercel functions + openapi.yaml + .env.example (real .env is gitignored)
+/tools/stt-bench  speech-to-text benchmark (on the transcribeModelTest branch)
+```

@@ -1,0 +1,125 @@
+openapi: 3.1.0
+info:
+  title: VoiceNest API
+  version: 1.0.0
+  description: |
+    Two stateless Vercel functions. No database, no accounts.
+    Keys (COHERE_API_KEY, GROQ_API_KEY) live only in Vercel environment variables and api/.env.
+    Every error uses the same shape: { "error": { "code": "...", "message": "..." } }.
+    The app mirrors these types in app/src/lib/types.ts. Change both together.
+servers:
+  - url: https://voicenest.vercel.app # replace with the real deployment URL
+paths:
+  /api/v1/transcribe:
+    post:
+      summary: Speech to text
+      description: |
+        Decodes the m4a, converts it to mp3 with ffmpeg (Cohere does not accept m4a), and sends it to
+        Cohere Transcribe Arabic (cohere-transcribe-arabic-07-2026). If Cohere is rate limited
+        (trial: 5/min, 1,000/month), falls back to Groq Whisper large-v3.
+        Body limit on Vercel is 4.5 MB; a 60 s m4a is well under it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TranscribeRequest' }
+      responses:
+        '200':
+          description: Transcript
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TranscribeResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/v1/categorize:
+    post:
+      summary: Pick one of the user's categories (Groq Llama)
+      description: |
+        Returns one of `categories` or "Unsorted", never anything else (the server checks).
+        Also extracts a reminder time if the text mentions one, a cleaned transcript, a short title and keywords.
+        `corrections` are recent cases where the user overrode the AI; use them as few-shot examples.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategorizeRequest' }
+      responses:
+        '200':
+          description: Suggestion
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CategorizeResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+components:
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              examples: [bad_request, rate_limited, provider_failed, too_large]
+            message: { type: string }
+    TranscribeRequest:
+      type: object
+      required: [audioBase64, mimeType, language]
+      properties:
+        audioBase64: { type: string, description: The m4a file, base64 encoded }
+        mimeType: { type: string, const: audio/m4a }
+        language:
+          type: string
+          enum: [ar, en]
+          description: ar for Egyptian Arabic or mixed speech, en for English
+    TranscribeResponse:
+      type: object
+      required: [text, provider]
+      properties:
+        text: { type: string }
+        provider: { type: string, enum: [cohere, groq] }
+    Correction:
+      type: object
+      required: [text, category]
+      properties:
+        text: { type: string, maxLength: 300 }
+        category: { type: string }
+    CategorizeRequest:
+      type: object
+      required: [text, categories, corrections, now]
+      properties:
+        text: { type: string }
+        categories:
+          type: array
+          items: { type: string }
+          description: The user's category names, without Unsorted
+        corrections:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/Correction' }
+        now:
+          type: string
+          format: date-time
+          description: The phone's local time with offset, to resolve "tomorrow at 9"
+    CategorizeResponse:
+      type: object
+      required: [category, reminderAt, cleanedText, title, keywords]
+      properties:
+        category: { type: string, description: One of the request categories, or "Unsorted" }
+        reminderAt: { type: [string, 'null'], format: date-time }
+        cleanedText: { type: string }
+        title: { type: string, maxLength: 60 }
+        keywords:
+          type: array
+          items: { type: string }
