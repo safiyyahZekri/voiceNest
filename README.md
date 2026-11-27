@@ -21,8 +21,7 @@ EXPO_PUBLIC_API_URL=https://<our-deployment>.vercel.app
 
 ## Run the backend
 
-Deployed URL: `https://<our-deployment>.vercel.app` (Person B fills this in after the first deploy)
-
+Deployed URL: https://<our-deployment>.vercel.app 
 ```
 cd api
 npm install
