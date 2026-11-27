@@ -1,12 +1,83 @@
-// Home: big mic button, search bar, "write a note instead".
-import { Go, Screen } from '@/components/screen';
+// Figma 01 · Home
+import { Feather } from '@expo/vector-icons';
+import { Redirect, router } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Page, SearchBar } from '@/components/ui';
+import { onboarding, setDraft } from '@/data/store';
+import { colors, fonts, lh } from '@/theme';
 
 export default function Home() {
+  if (!onboarding.done) return <Redirect href="/welcome" />;
+
+  const writeNote = () => {
+    setDraft({ title: '', body: '', fromVoice: false });
+    router.push('/new-note?mode=typed');
+  };
+
   return (
-    <Screen title="Capture a thought." note="Home: mic button, search bar, write-a-note link.">
-      <Go to="/recording" label="Tap to record" />
-      <Go to="/new-note" label="Write a note instead" secondary />
-      <Go to="/categories" label="Your categories" secondary />
-    </Screen>
+    <Page
+      header={<SearchBar lead="logo" />}
+      actions={
+        <Pressable onPress={writeNote} style={st.writeRow} accessibilityLabel="Write a note instead">
+          <Feather name="edit-2" size={20} color={colors.secondary} />
+          <Text style={st.writeText}>Write a note instead</Text>
+          <Feather name="chevron-right" size={18} color={colors.secondary} />
+        </Pressable>
+      }
+    >
+      <View style={st.center}>
+        <Text style={st.brand}>voiceNest</Text>
+        <Text style={st.title}>Capture a thought.</Text>
+
+        {onboarding.typingOnly ? (
+          <Text style={[st.hint, { marginTop: 60 }]}>Typing-only mode is on. Use “Write a note” below.</Text>
+        ) : (
+          <>
+            <Pressable onPress={() => router.push('/recording')} accessibilityLabel="Tap to record" style={st.halo}>
+              <View style={st.ring}>
+                <View style={st.button}>
+                  <Feather name="mic" size={58} color={colors.inverse} />
+                </View>
+              </View>
+            </Pressable>
+            <Text style={st.tap}>Tap to record</Text>
+            <Text style={st.hint}>Speak now. Organize it later.</Text>
+          </>
+        )}
+      </View>
+    </Page>
   );
 }
+
+const st = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  brand: { fontFamily: fonts.semibold, fontSize: 17, color: colors.secondary },
+  title: { fontFamily: fonts.medium, fontSize: 27, lineHeight: lh(27), color: colors.text, marginTop: 4 },
+  halo: {
+    marginTop: 36,
+    width: 228,
+    height: 228,
+    borderRadius: 114,
+    borderWidth: 1,
+    borderColor: colors.halo,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ring: { width: 208, height: 208, borderRadius: 104, backgroundColor: colors.chip, alignItems: 'center', justifyContent: 'center' },
+  button: { width: 184, height: 184, borderRadius: 92, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  tap: { fontFamily: fonts.medium, fontSize: 17, color: colors.text, marginTop: 24 },
+  hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.secondary, marginTop: 4, textAlign: 'center' },
+  writeRow: {
+    height: 52,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    gap: 12,
+    marginBottom: 24,
+  },
+  writeText: { flex: 1, fontFamily: fonts.medium, fontSize: 14, color: colors.secondary },
+});

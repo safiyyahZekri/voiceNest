@@ -1,22 +1,21 @@
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, useFonts } from '@expo-google-fonts/inter';
 import { Stack } from 'expo-router';
-import { colors } from '@/components/screen';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { colors } from '@/theme';
 
 export default function RootLayout() {
+  const [loaded, error] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
+  if (!loaded && !error) return null; // wait for Inter (falls back to system font on error)
+
   return (
-    <Stack
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.bg },
-        headerTintColor: colors.ink,
-        headerShadowVisible: false,
-      }}
-    >
-      <Stack.Screen name="index" options={{ title: 'VoiceNest' }} />
-      <Stack.Screen name="recording" options={{ title: 'Recording' }} />
-      <Stack.Screen name="new-note" options={{ title: 'Edit transcript' }} />
-      <Stack.Screen name="organize" options={{ title: 'Organize' }} />
-      <Stack.Screen name="categories" options={{ title: 'Your categories' }} />
-      <Stack.Screen name="category/[id]" options={{ title: 'Category' }} />
-      <Stack.Screen name="note/[id]" options={{ title: 'Note' }} />
-    </Stack>
+    <SafeAreaProvider>
+      <StatusBar style="dark" />
+      {/* Every screen draws its own header to match Figma, so the native one is hidden. */}
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
+        <Stack.Screen name="welcome" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="transcribing" options={{ gestureEnabled: false }} />
+      </Stack>
+    </SafeAreaProvider>
   );
 }
