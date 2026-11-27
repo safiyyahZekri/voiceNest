@@ -1,0 +1,26 @@
+# Node / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python (transcription tests)
+__pycache__/
+qenv/
+.venv/
+
+# Voice recordings: personal data, keep out of git
+*.m4a
+*.mp3
+*.mp4
+*.wav
+clips/
+
+# OS / editor
+.DS_Store
+Thumbs.db
