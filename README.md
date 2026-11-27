@@ -57,13 +57,15 @@ Screens read through `hooks.ts` and write through `notes-service.ts` (notes) or 
 
 ## Who owns what
 
+Full task list per person: [CLAUDE.md](CLAUDE.md) (each of us points our Claude at it).
+
 Only the owner edits these files. Need a change in someone else's file? Message them.
 
 | | Person | Files |
 |---|---|---|
 | **A** | Database and categories | `lib/db.ts`, `lib/hooks.ts`, `categories.tsx`, `category/[id].tsx`, `note/[id].tsx` |
 | **B** | Backend | `api/`, `lib/api.ts`, `lib/config.ts`, this README's run section |
-| **C** | Voice | `recording.tsx`, `transcribing.tsx`, `mic-error.tsx`, `welcome.tsx` (mic permission), `lib/use-voice-recorder.ts` |
+| **C** | Voice | `recording.tsx`, `transcribing.tsx`, `mic-error.tsx`, `welcome.tsx` (mic permission), `lib/use-voice-recorder.ts`, `lib/audio-files.ts` |
 | **D** | Text, save flow, reminders | `new-note.tsx`, `organize.tsx`, `index.tsx`, `search.tsx`, `saved-offline.tsx`, `lib/notes-service.ts`, `lib/reminders-service.ts` |
 | all | Ask the group first | `lib/types.ts`, `_layout.tsx`, `components/`, `theme/`, `package.json` |
 

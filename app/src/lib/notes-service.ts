@@ -133,5 +133,5 @@ async function mustGet(id: ID): Promise<Note> {
 }
 
 async function deleteAudio(_uri: string): Promise<void> {
-  // TODO(C): delete the file with expo-file-system (check the SDK 58 docs for the File API).
+  // TODO(D): replace with deleteAudio from ./audio-files (written by Person C).
 }

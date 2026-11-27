@@ -61,7 +61,7 @@ export async function transcribeAudio(fileUri: string, language: SpeechLanguage 
     await delay(1500);
     return { text: 'عندي meeting مع التيم بكرة الساعة 10، ولازم أراجع ال lecture notes قبلها.', provider: 'cohere' };
   }
-  // TODO(B): read the m4a file as base64 with expo-file-system (check the SDK 58 docs for the File API).
+  // TODO(B): replace readBase64 with readAudioBase64 from ./audio-files (written by Person C).
   const audioBase64 = await readBase64(fileUri);
   return post<TranscribeRequest, TranscribeResponse>('/api/v1/transcribe', { audioBase64, mimeType: 'audio/m4a', language }, 60000);
 }
