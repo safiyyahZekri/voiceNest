@@ -24,7 +24,11 @@ export function sanitize(raw: unknown, req: CategorizeRequest): CategorizeRespon
     if (!Number.isNaN(t) && t > Date.parse(req.now) - 60_000) reminderAt = o.reminderAt.trim();
   }
 
-  const cleanedText = typeof o.cleanedText === 'string' && o.cleanedText.trim() ? o.cleanedText.trim() : req.text;
+  let cleanedText = typeof o.cleanedText === 'string' && o.cleanedText.trim() ? o.cleanedText.trim() : req.text;
+  // Safety net: the model sometimes translates or summarizes. If the note had Arabic and the
+  // "cleaned" text lost most of it, or shrank to under half the length, keep the user's own text.
+  const ar = arabicLetters(req.text);
+  if ((ar >= 5 && arabicLetters(cleanedText) < ar * 0.5) || cleanedText.length < req.text.length * 0.5) cleanedText = req.text;
 
   let title = typeof o.title === 'string' ? o.title.trim() : '';
   if (!title) title = cleanedText.split(/\s+/).slice(0, 5).join(' ');
@@ -36,3 +40,5 @@ export function sanitize(raw: unknown, req: CategorizeRequest): CategorizeRespon
 
   return { category, reminderAt, cleanedText, title, keywords };
 }
+
+const arabicLetters = (s: string) => (s.match(/[\u0600-\u06FF]/g) ?? []).length;

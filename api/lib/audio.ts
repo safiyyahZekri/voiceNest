@@ -19,7 +19,7 @@ export async function m4aToMp3(m4a: Buffer): Promise<Buffer> {
       execFile(
         ffmpegPath as string,
         ['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '64k', '-f', 'mp3', output],
-        { timeout: 30000 },
+        { timeout: 10000 },
         (err, _stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve()),
       );
     });

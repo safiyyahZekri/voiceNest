@@ -19,7 +19,7 @@ export class GroqWhisperTranscriber implements TranscriptionService {
       'Groq',
       'https://api.groq.com/openai/v1/audio/transcriptions',
       { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: audioForm(mp3, fields) },
-      40000,
+      20000,
     );
     return typeof j?.text === 'string' ? j.text.trim() : '';
   }
