@@ -18,7 +18,7 @@ export class CohereTranscriber implements TranscriptionService {
         // Cohere requires a language. 'ar' also handles Egyptian/English mixing.
         body: audioForm(mp3, { model: this.model, language }),
       },
-      40000,
+      22000, // with ffmpeg (10 s) and the Groq fallback (20 s) this stays under maxDuration 60 s
     );
     return typeof j?.text === 'string' ? j.text.trim() : '';
   }

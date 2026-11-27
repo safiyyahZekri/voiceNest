@@ -24,7 +24,7 @@ Also read `app/AGENTS.md` (Expo rules: check the **SDK 58** docs before using an
 - Packages already installed: `expo-audio`, `expo-sqlite`, `expo-notifications`, `expo-file-system`, `expo-crypto`, `@expo/vector-icons`, `@expo-google-fonts/inter`. Still to add: `@react-native-community/netinfo` (Person D).
 - **Backend:** two stateless **Vercel functions**, no database.
   - `POST /api/v1/transcribe`: m4a (base64) → mp3 with ffmpeg (`ffmpeg-static`) → **Cohere Transcribe Arabic** (`cohere-transcribe-arabic-07-2026`). Cohere does not accept m4a. `language` is required: `ar` for Arabic or mixed, `en` for English. Trial limits 5/min and 1,000/month; on a rate-limit error, fall back to **Groq Whisper large-v3**.
-  - `POST /api/v1/categorize`: **Groq (Llama)**, not Cohere. Input: text, the user's categories, recent corrections (few-shot). Output: one of the categories or "Unsorted", plus `reminderAt`, `cleanedText`, `title`, `keywords`. The server validates the category is in the list.
+  - `POST /api/v1/categorize`: **Groq**, not Cohere. Model `openai/gpt-oss-120b` (our Groq key has no Llama chat models; change with the `GROQ_CHAT_MODEL` env var). Input: text, the user's categories, recent corrections (few-shot). Output: one of the categories or "Unsorted", plus `reminderAt`, `cleanedText`, `title`, `keywords`. The server validates the category is in the list.
   - Exact shapes: `api/openapi.yaml` (mirrored in `app/src/lib/types.ts`). Errors are always `{ "error": { "code", "message" } }`.
 - **Keys:** only in `api/.env` (gitignored) and Vercel environment variables. Never in the app, commits, screenshots or logs. ⚠️ The old Cohere and Groq keys were exposed in a screenshot: **rotate them** before deploying.
 
@@ -98,7 +98,7 @@ Everyone can start today: the fake `db.ts` and `api.ts` already behave like the 
 2. `api/package.json` (its own, separate from the app) with `ffmpeg-static`. Vercel functions in `api/v1/transcribe.(js|ts)` and `api/v1/categorize.(js|ts)` following `api/openapi.yaml` exactly.
 3. Structure: thin handler → logic module. `TranscriptionService` interface with `CohereTranscriber` and `GroqWhisperTranscriber`; `Categorizer` interface with `GroqCategorizer`. Provider picked by env var (e.g. `TRANSCRIBER=cohere`).
 4. Transcribe: decode base64 → write to `/tmp` → ffmpeg to mp3 → Cohere with `language`. On Cohere 429 → Groq Whisper large-v3. Return `{ text, provider }`.
-5. Categorize: Groq Llama with JSON output. Prompt includes the categories, the corrections as examples, and `now` (to turn "بكرة الساعة 10" into `reminderAt`). If the returned category isn't in the list → "Unsorted". Prompt must handle Egyptian Arabic, English and mixed text.
+5. Categorize: Groq (`openai/gpt-oss-120b`) with JSON output. Prompt includes the categories, the corrections as examples, and `now` (to turn "بكرة الساعة 10" into `reminderAt`). If the returned category isn't in the list → "Unsorted". Prompt must handle Egyptian Arabic, English and mixed text.
 6. One error helper that always returns `{ error: { code, message } }` with the right status (400, 429, 502).
 7. Deploy. Test both endpoints with curl/Postman, **including Arabic and mixed clips**. Put the URL in the README.
 8. In `lib/api.ts`: replace the `readBase64` stub with `readAudioBase64` from `lib/audio-files.ts` (Person C writes it). Test the app with `EXPO_PUBLIC_API_URL` set in `app/.env.local`.

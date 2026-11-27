@@ -117,6 +117,17 @@ test('sanitize drops past or invalid reminders and fills title/cleanedText', () 
   assert.deepEqual(s.keywords, ['a', 'b']);
 });
 
+test('sanitize keeps the original text if the model translated or summarized it', () => {
+  const text = 'عندي meeting مع التيم بكرة الساعة 10 ولازم اراجع ال lecture notes قبلها';
+  const req = { text, categories: CATS, corrections: [], now: NOW };
+  assert.equal(sanitize({ cleanedText: 'Meeting at 10 about lecture notes.' }, req).cleanedText, text);
+  const fixed = 'عندي meeting مع التيم بكرة الساعة 10، ولازم أراجع الـ lecture notes قبلها.';
+  assert.equal(sanitize({ cleanedText: fixed }, req).cleanedText, fixed);
+  const en = { text: 'Remind me to submit the HCI assignment on Thursday at 9pm', categories: CATS, corrections: [], now: NOW };
+  assert.equal(sanitize({ cleanedText: 'Submit HCI.' }, en).cleanedText, en.text);
+  assert.equal(sanitize({ cleanedText: 'Remind me to submit the HCI assignment on Thursday at 9 pm.' }, en).cleanedText, 'Remind me to submit the HCI assignment on Thursday at 9 pm.');
+});
+
 test('prompt includes categories, corrections and now', () => {
   const [sys] = buildMessages({ text: 'x', categories: CATS, corrections: [{ text: 'هدية لماما', category: 'Family' }], now: NOW });
   assert.match(sys.content, /"University"/);

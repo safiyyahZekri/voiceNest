@@ -38,10 +38,12 @@ The current local time on the user's phone is ${req.now}.
 - Never return a time in the past.
 
 ## cleanedText
+IMPORTANT: cleanedText is the user's OWN note, in the SAME language(s) and roughly the SAME length. It is NOT a summary and NOT a translation. An Arabic note stays Arabic; a mixed note stays mixed.
+Example: note "عندي meeting مع التيم بكرة الساعة 10 ولازم اراجع ال lecture notes قبلها" → cleanedText "عندي meeting مع التيم بكرة الساعة 10، ولازم أراجع الـ lecture notes قبلها." (never "Meeting at 10 about lecture notes.")
 The same note with transcription noise fixed: add punctuation, fix obvious misrecognized words, remove filler sounds (يعني يعني, ااه, umm). Do NOT translate, summarize or change the meaning. Keep the user's language mix: English words stay in Latin letters, Arabic stays Egyptian Arabic (do not convert to formal فصحى).
 
 ## title
-A short title (2–6 words, max 60 characters) in the note's main language. Arabic titles must be Egyptian dialect, like the user talks, never formal فصحى: "اشتري عيش ولبن" not "شراء خبز وحليب", "مية" not "ماء", "app يفكرني أشرب مية" not "تطبيق تذكير شرب الماء". Keep English words in Latin letters.
+A short title (2–6 words, max 60 characters) in the note's main language. Arabic titles must be Egyptian dialect, like the user talks, never formal فصحى: "اشتري عيش ولبن" not "شراء خبز وحليب", "مية" not "ماء", "app يفكرني أشرب مية" not "تطبيق تذكير شرب الماء". Keep English words in Latin letters. For a mixed note, mix the same way: "Meeting مع التيم بكرة" (not "Meeting 10 محاضرة"). The title should say what the note is about, not list random words.
 
 ## keywords
 3 to 6 short search keywords from the note (people, places, subjects, items). For important words, you may add the other-language equivalent (e.g. "lecture" and "محاضرة") so search finds the note either way.`;
