@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { H1, PrimaryButton, nest, type IconName } from '@/components/ui';
-import { onboarding } from '@/data/store';
+import { finishOnboarding } from '@/lib/onboarding';
 import { requestMicPermission } from '@/lib/use-voice-recorder';
 import { colors, fonts, lh } from '@/theme';
 
@@ -18,9 +18,7 @@ export default function Welcome() {
   const finish = async (typingOnly: boolean) => {
     // If they say no here, recording.tsx sends them to /mic-error next time they tap the mic.
     if (!typingOnly) await requestMicPermission();
-    // TODO(C): save with setSetting() once Person A adds it to db.ts (this flag resets on reload).
-    onboarding.done = true;
-    onboarding.typingOnly = typingOnly;
+    await finishOnboarding(typingOnly);
     router.replace('/');
   };
 

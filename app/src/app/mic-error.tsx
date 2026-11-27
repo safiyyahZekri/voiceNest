@@ -2,7 +2,6 @@
 import { router } from 'expo-router';
 import { Linking } from 'react-native';
 import { StatusScreen } from '@/components/status-screen';
-import { setDraft } from '@/data/store';
 
 export default function MicError() {
   return (
@@ -14,10 +13,7 @@ export default function MicError() {
       primary={{ label: 'Open Settings', onPress: () => Linking.openSettings() }}
       secondary={{
         label: 'Write a note instead',
-        onPress: () => {
-          setDraft({ title: '', body: '', fromVoice: false });
-          router.replace('/new-note?mode=typed');
-        },
+        onPress: () => router.replace('/new-note?mode=typed'),
       }}
     />
   );
