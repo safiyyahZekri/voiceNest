@@ -1,4 +1,4 @@
-// Shared placeholder layout for the skeleton screens (Moss Nest light palette).
+// UNUSED: placeholder layout from the very first skeleton screens. Nothing imports it; safe to delete.
 import { Link, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';

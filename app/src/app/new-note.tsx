@@ -1,4 +1,9 @@
-// Figma 03 · Edit new note  and  03b · Write a note  (?mode=typed)
+// Figma 03 · Edit new note  and  03b · Write a note  (?mode=typed). Owner: Person D.
+//
+// Two ways in:
+// - ?noteId=<id>: a voice note just transcribed; the user fixes the text before categorizing.
+// - ?mode=typed: an empty editor; the note is created (captureText) when the user taps Categorize.
+// Either way → /organize?noteId=. Coming back from Organize edits the same note (no duplicates).
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';

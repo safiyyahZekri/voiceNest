@@ -1,4 +1,9 @@
-// Figma 04 · Categorize and save  /  04b · reminder enabled
+// Figma 04 · Categorize and save  /  04b · reminder enabled. Owner: Person D.
+//
+// Asks the AI for a category (suggest) and pre-selects it; the user can pick any other one. If the AI
+// found a time in the note ("بكرة الساعة 10"), the reminder is pre-filled as "Detected". Save waits for
+// the AI (at most AI_WAIT_MS), then organize() stores the category + real reminder time, schedules the
+// notification, and opens the category. A note that was already organized skips the AI.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';

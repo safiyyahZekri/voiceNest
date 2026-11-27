@@ -1,4 +1,8 @@
-// Figma 11 · Search results
+// Figma 11 · Search results. Owner: Person D.
+//
+// Searches as you type (after a short pause) through useSearch → db.searchNotes. Matching is Arabic-aware
+// (normalize(): أ/إ/آ = ا, ة = ه, no diacritics), and the matched part is highlighted in the original text
+// even when the letters differ. Arabic snippets are shown right-to-left.
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';

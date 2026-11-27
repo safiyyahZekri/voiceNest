@@ -1,4 +1,9 @@
-// Figma 02b · Transcribing  (?noteId=<id>; the note is already saved as 'pending')
+// Figma 02b · Transcribing  (?noteId=<id>; the note is already saved as 'pending'). Owner: Person C.
+//
+// Calls transcribe(noteId) while showing the animated dots.
+// - Success → /new-note?noteId= to review the text.
+// - No internet / timeout → /saved-offline (the offline queue finishes it later; nothing is lost).
+// - Any other error → "Try again" or "Type it instead" (which discards the recording).
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';

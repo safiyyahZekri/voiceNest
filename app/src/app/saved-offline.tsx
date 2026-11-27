@@ -1,4 +1,6 @@
-// Figma 14 · Saved offline
+// Figma 14 · Saved offline (?noteId=<id>). Owner: Person D.
+// Reassures the user the recording is kept. It watches the note, so if the offline queue transcribes it
+// while this screen is open, it switches to "Your note is ready" with an "Open note" button.
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusScreen } from '@/components/status-screen';
 import { useNote } from '@/lib/hooks';

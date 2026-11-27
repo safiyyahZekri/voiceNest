@@ -1,3 +1,4 @@
+// Entry point for /categorize logic: picks the provider from the CATEGORIZER env var (only Groq for now).
 import { AppError } from '../errors';
 import type { CategorizeRequest, CategorizeResponse } from '../types';
 import type { Categorizer } from './categorizer';

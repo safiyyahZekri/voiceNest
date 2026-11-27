@@ -1,4 +1,6 @@
-// Figma 06 · University (any category)
+// Figma 06 · One category (e.g. University). Owner: Person A.
+// Its notes, newest first, refreshing live as notes are added or moved. Voice notes still waiting to be
+// transcribed show a "Pending" marker. Tapping a note → /note/[id]; "New note" → /recording.
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';

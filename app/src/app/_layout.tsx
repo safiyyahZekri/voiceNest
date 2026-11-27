@@ -1,3 +1,10 @@
+// Root layout: wraps every screen (expo-router renders each route inside the <Stack> below).
+//
+// Startup: load the Inter fonts and open the database (db.init runs migrations + seed). Nothing renders
+// until both are ready. After that it keeps two background jobs running for the whole app:
+// - NetInfo listener → processQueue(): finishes notes saved offline, at start and whenever internet returns.
+// - useReminderTaps: tapping a reminder notification opens that note.
+// Shared file: ask the group before changing it.
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, useFonts } from '@expo-google-fonts/inter';
 import NetInfo from '@react-native-community/netinfo';
 import { Stack } from 'expo-router';

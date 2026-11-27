@@ -34,7 +34,7 @@ paths:
         '502': { $ref: '#/components/responses/Error' }
   /api/v1/categorize:
     post:
-      summary: Pick one of the user's categories (Groq Llama)
+      summary: Pick one of the user's categories (Groq)
       description: |
         Returns one of `categories` or "Unsorted", never anything else (the server checks).
         Also extracts a reminder time if the text mentions one, a cleaned transcript, a short title and keywords.

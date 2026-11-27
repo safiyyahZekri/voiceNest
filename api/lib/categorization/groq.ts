@@ -1,4 +1,5 @@
-// Groq (Llama) categorizer, JSON mode. Separate free key from Cohere so it doesn't use Cohere's quota.
+// Groq categorizer (model openai/gpt-oss-120b by default; GROQ_CHAT_MODEL changes it), JSON mode.
+// Uses the Groq key, so categorizing never spends Cohere's transcription quota.
 import { ProviderError } from '../errors';
 import { fetchJson, requireEnv } from '../http';
 import type { CategorizeRequest, CategorizeResponse } from '../types';

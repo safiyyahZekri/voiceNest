@@ -1,4 +1,8 @@
-// Figma 00 · Welcome and consent
+// Figma 00 · Welcome and consent. Owner: Person C.
+//
+// Shown once, on first launch. Explains what happens to the user's voice, then either asks for the
+// microphone ("Allow microphone and continue") or turns on typing-only mode. The choice is saved with
+// finishOnboarding() so this screen never comes back.
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';

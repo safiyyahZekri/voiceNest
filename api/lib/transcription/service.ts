@@ -1,3 +1,5 @@
+// The TranscriptionService interface every speech provider implements (Cohere, Groq Whisper), so the
+// fallback chain in index.ts can treat them the same. audioForm() builds the multipart upload both use.
 import type { SpeechLanguage, TranscribeResponse } from '../types';
 
 export type TranscriberName = TranscribeResponse['provider'];

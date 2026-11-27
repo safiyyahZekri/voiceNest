@@ -1,4 +1,8 @@
-// Figma 01 · Home
+// Figma 01 · Home. Owner: Person D.
+//
+// The start screen: big mic button → /recording, "Write a note instead" → /new-note?mode=typed,
+// search bar → /search. Sends first-time users to /welcome, and hides the mic in typing-only mode
+// (both read from the saved onboarding choice, lib/onboarding.ts).
 import { Feather } from '@expo/vector-icons';
 import { Redirect, router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';

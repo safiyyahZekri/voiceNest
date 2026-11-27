@@ -1,4 +1,8 @@
-// Figma 07 · Edit saved note, with 08 · Reminder and 09 · Choose categories as bottom sheets
+// Figma 07 · Edit saved note, with 08 · Reminder and 09 · Choose category as bottom sheets. Owner: Person A.
+//
+// Edit a saved note's title, text, category and reminder (presets or the TimePicker; always a real date).
+// Save goes through organize(), which also re-schedules the reminder. The mic adds a recording to the end
+// of this note (/recording?append=<id>); the trash icon deletes it (discard) after a confirmation.
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';

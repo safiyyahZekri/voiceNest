@@ -1,5 +1,5 @@
-// Sample data + a tiny in-memory store so the prototype is clickable end to end.
-// Later this gets replaced by expo-sqlite (same shape: uuid ids, createdAt, updatedAt, deletedAt).
+// UNUSED: the old in-memory prototype store, replaced by lib/db.ts (SQLite). Nothing imports it anymore;
+// Person A deletes it. Don't add new code here.
 import { useSyncExternalStore } from 'react';
 
 export type Category = { id: string; name: string };

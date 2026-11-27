@@ -1,3 +1,7 @@
+// The Categorizer interface (so the AI provider can be swapped) and sanitize(), the safety check that
+// runs on EVERY model answer before it reaches the app: category must be one of the user's (else
+// "Unsorted"), reminder must be a valid future time, and cleanedText falls back to the user's own text
+// if the model translated or summarized it.
 import { UNSORTED, type CategorizeRequest, type CategorizeResponse } from '../types';
 
 /** Picks one of the user's categories. Throws ProviderError on provider failure. */

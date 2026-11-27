@@ -1,4 +1,8 @@
-// Figma 05 · Your categories
+// Figma 05 · Your categories. Owner: Person A.
+//
+// Every category with its note count, Unsorted first. "New category" adds one; each row can be renamed
+// or deleted inline, except Unsorted (built in). Deleting asks first and moves its notes to Unsorted.
+// Errors (empty or duplicate name) show under the row. Tapping a row → /category/[id].
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';

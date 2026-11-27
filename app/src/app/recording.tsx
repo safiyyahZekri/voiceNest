@@ -1,4 +1,10 @@
-// Figma 02 · Recording  /  10 · Add recording to a saved note (?append=<noteId>)
+// Figma 02 · Recording  /  10 · Add recording to a saved note (?append=<noteId>). Owner: Person C.
+//
+// Starts the mic as soon as the screen opens (permission denied → /mic-error). Bars follow the voice
+// level; recording stops by itself at MAX_RECORDING_SECONDS.
+// - New note: the audio is saved as a 'pending' note FIRST (captureVoice), then → /transcribing.
+//   "Save offline" skips transcription for now → /saved-offline.
+// - Append mode: transcribes right away and adds the text to the end of that note, then goes back.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';

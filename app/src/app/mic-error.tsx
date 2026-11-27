@@ -1,4 +1,5 @@
-// Figma 13 · Mic not allowed
+// Figma 13 · Mic not allowed. Owner: Person C.
+// Reached when the user refused microphone access. Offers phone Settings, or typing the note instead.
 import { router } from 'expo-router';
 import { Linking } from 'react-native';
 import { StatusScreen } from '@/components/status-screen';
