@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/v1/transcribe.ts": {
+      "maxDuration": 60,
+      "memory": 1024,
+      "includeFiles": "node_modules/ffmpeg-static/ffmpeg"
+    },
+    "api/v1/categorize.ts": {
+      "maxDuration": 30
+    }
+  }
+}
