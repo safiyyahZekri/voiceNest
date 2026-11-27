@@ -1,7 +1,7 @@
 // Figma 03 · Edit new note  and  03b · Write a note  (?mode=typed)
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { NoteEditor, Page, PrimaryButton, Sub, TopBar } from '@/components/ui';
 import { useNote } from '@/lib/hooks';
 import { captureText, saveEdits } from '@/lib/notes-service';
@@ -55,7 +55,7 @@ export default function NewNote() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <>
       <Page
         header={<TopBar title={typed ? 'Write a note' : 'New note'} back="/" />}
         actions={
@@ -78,7 +78,7 @@ export default function NewNote() {
         <Sub size={12}>{typed ? 'Typed note · Just now' : 'From your voice · Just now'}</Sub>
         <NoteEditor value={body} onChangeText={setBody} />
       </Page>
-    </KeyboardAvoidingView>
+    </>
   );
 }
 

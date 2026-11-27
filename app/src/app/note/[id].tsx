@@ -2,7 +2,7 @@
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { TimePicker, reminderLabel } from '@/components/time-picker';
 import { CategoryChoice, IconSquare, NoteEditor, Page, Pill, PrimaryButton, Sheet, TopBar } from '@/components/ui';
 import { useCategories, useNote } from '@/lib/hooks';
@@ -39,7 +39,7 @@ export default function NoteScreen() {
   const [reminderAt, setReminderAt] = useState<string | null>(null); // ISO, the real time
   const [sheet, setSheet] = useState<'none' | 'category' | 'reminder'>('none');
   const [manual, setManual] = useState(false);
-  const presets = useMemo(makePresets, []);
+  const presets = useMemo(() => makePresets(), []);
 
   // Fill the form once, when the note first arrives from the database.
   const hydrated = useRef(false);
@@ -97,7 +97,7 @@ export default function NoteScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <>
         <Page
           header={<TopBar title="Edit note" />}
           actions={
@@ -130,7 +130,7 @@ export default function NoteScreen() {
           <TextInput value={title} onChangeText={setTitle} style={st.title} placeholder="Title" placeholderTextColor={colors.secondary} />
           <NoteEditor value={body} onChangeText={setBody} />
         </Page>
-      </KeyboardAvoidingView>
+      </>
 
       {sheet === 'category' ? (
         <Sheet title="Choose a category" onClose={() => setSheet('none')}>
