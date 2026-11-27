@@ -1,0 +1,166 @@
+// Unit tests with fake providers (no keys or network needed). Run: npm test
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import ffmpegPath from 'ffmpeg-static';
+import { m4aToMp3 } from '../lib/audio';
+import { sanitize } from '../lib/categorization/categorizer';
+import { buildMessages } from '../lib/categorization/prompt';
+import { ProviderError } from '../lib/errors';
+import { postHandler, type Res } from '../lib/http';
+import { transcribe, transcriberChain } from '../lib/transcription';
+import type { TranscriptionService } from '../lib/transcription/service';
+import { parseCategorize, parseTranscribe } from '../lib/validate';
+import categorizeHandler from '../api/v1/categorize';
+import transcribeHandler from '../api/v1/transcribe';
+
+const NOW = '2026-11-27T21:30:00+02:00';
+const CATS = ['University', 'Personal', 'Work', 'Ideas', 'Errands', 'Family'];
+
+function fakeRes() {
+  const out: { status: number; body: any; headers: Record<string, string> } = { status: 0, body: undefined, headers: {} };
+  const res: Res = {
+    status(c) { out.status = c; return res; },
+    json(b) { out.body = b; },
+    setHeader(n, v) { out.headers[n] = v; },
+  };
+  return { res, out };
+}
+
+function makeM4a(seconds = 1): Buffer {
+  const dir = mkdtempSync(join(tmpdir(), 'vn-'));
+  const f = join(dir, 'tone.m4a');
+  execFileSync(ffmpegPath as string, ['-loglevel', 'error', '-f', 'lavfi', '-i', `sine=frequency=440:duration=${seconds}`, '-c:a', 'aac', f]);
+  return readFileSync(f);
+}
+
+const fake = (name: 'cohere' | 'groq', fn: () => Promise<string>): TranscriptionService => ({ name, transcribe: fn });
+
+// ---- audio ----
+
+test('ffmpeg converts m4a to mp3', async () => {
+  const mp3 = await m4aToMp3(makeM4a());
+  // mp3 starts with an ID3 tag or an MPEG frame sync
+  assert.ok(mp3.subarray(0, 3).toString() === 'ID3' || (mp3[0] === 0xff && (mp3[1] & 0xe0) === 0xe0));
+});
+
+test('ffmpeg rejects non-audio with bad_audio', async () => {
+  await assert.rejects(m4aToMp3(Buffer.alloc(500, 7)), (e: any) => e.code === 'bad_audio' && e.status === 400);
+});
+
+// ---- transcribe ----
+
+test('transcribe uses the primary provider', async () => {
+  const r = await transcribe({ audioBase64: '', mimeType: 'audio/m4a', language: 'ar', audio: Buffer.alloc(1) },
+    [fake('cohere', async () => 'أهلا'), fake('groq', async () => 'no')], async (b) => b);
+  assert.deepEqual(r, { text: 'أهلا', provider: 'cohere' });
+});
+
+test('transcribe falls back to Groq on Cohere 429', async () => {
+  const r = await transcribe({ audioBase64: '', mimeType: 'audio/m4a', language: 'ar', audio: Buffer.alloc(1) },
+    [fake('cohere', async () => { throw new ProviderError('Cohere', 429, 'slow down'); }), fake('groq', async () => 'fallback')], async (b) => b);
+  assert.deepEqual(r, { text: 'fallback', provider: 'groq' });
+});
+
+test('transcribe does not fall back on a 401 (bad key)', async () => {
+  await assert.rejects(
+    transcribe({ audioBase64: '', mimeType: 'audio/m4a', language: 'en', audio: Buffer.alloc(1) },
+      [fake('cohere', async () => { throw new ProviderError('Cohere', 401, 'bad key'); }), fake('groq', async () => 'x')], async (b) => b),
+    (e: any) => e.status === 401,
+  );
+});
+
+test('TRANSCRIBER env picks the order', () => {
+  assert.deepEqual(transcriberChain('cohere').map((p) => p.name), ['cohere', 'groq']);
+  assert.deepEqual(transcriberChain('groq').map((p) => p.name), ['groq', 'cohere']);
+  assert.deepEqual(transcriberChain(undefined).map((p) => p.name), ['cohere', 'groq']);
+});
+
+// ---- validation ----
+
+test('parseTranscribe validates fields', () => {
+  const ok = parseTranscribe({ audioBase64: Buffer.alloc(200, 1).toString('base64'), mimeType: 'audio/m4a', language: 'ar' });
+  assert.equal(ok.audio.length, 200);
+  assert.throws(() => parseTranscribe({ audioBase64: 'AAAA', mimeType: 'audio/wav', language: 'ar' }), /mimeType/);
+  assert.throws(() => parseTranscribe({ audioBase64: 'AAAA', mimeType: 'audio/m4a', language: 'fr' }), /language/);
+  assert.throws(() => parseTranscribe({ audioBase64: '%%%%', mimeType: 'audio/m4a', language: 'ar' }), /base64/);
+});
+
+test('parseCategorize drops Unsorted and validates now', () => {
+  const r = parseCategorize({ text: ' hi ', categories: ['Work', 'Unsorted', 'Work'], corrections: [], now: NOW });
+  assert.deepEqual(r.categories, ['Work']);
+  assert.equal(r.text, 'hi');
+  assert.throws(() => parseCategorize({ text: 'x', categories: [], corrections: [], now: 'tomorrow' }), /now/);
+  assert.throws(() => parseCategorize({ text: 'x', categories: [], corrections: new Array(6).fill({ text: 'a', category: 'b' }), now: NOW }), /5/);
+});
+
+// ---- categorize output safety ----
+
+test('sanitize keeps a valid category and fixes its case', () => {
+  const req = { text: 'x', categories: CATS, corrections: [], now: NOW };
+  assert.equal(sanitize({ category: 'university' }, req).category, 'University');
+  assert.equal(sanitize({ category: 'Shopping' }, req).category, 'Unsorted');
+  assert.equal(sanitize({}, req).category, 'Unsorted');
+});
+
+test('sanitize drops past or invalid reminders and fills title/cleanedText', () => {
+  const req = { text: 'لازم اذاكر للامتحان بكرة الصبح', categories: CATS, corrections: [], now: NOW };
+  assert.equal(sanitize({ reminderAt: '2026-11-28T09:00:00+02:00' }, req).reminderAt, '2026-11-28T09:00:00+02:00');
+  assert.equal(sanitize({ reminderAt: '2026-11-20T09:00:00+02:00' }, req).reminderAt, null);
+  assert.equal(sanitize({ reminderAt: 'بكرة' }, req).reminderAt, null);
+  const s = sanitize({ title: 'x'.repeat(100), keywords: ['a', 'a', 3, ' b '] }, req);
+  assert.equal(s.cleanedText, req.text);
+  assert.ok(s.title.length <= 60);
+  assert.deepEqual(s.keywords, ['a', 'b']);
+});
+
+test('prompt includes categories, corrections and now', () => {
+  const [sys] = buildMessages({ text: 'x', categories: CATS, corrections: [{ text: 'هدية لماما', category: 'Family' }], now: NOW });
+  assert.match(sys.content, /"University"/);
+  assert.match(sys.content, /"Unsorted"/);
+  assert.match(sys.content, /هدية لماما/);
+  assert.ok(sys.content.includes(NOW));
+});
+
+// ---- handlers + error shape ----
+
+test('handlers return the error shape for bad requests', async () => {
+  for (const [h, body] of [[transcribeHandler, { mimeType: 'audio/m4a' }], [categorizeHandler, { text: '' }]] as const) {
+    const { res, out } = fakeRes();
+    await h({ method: 'POST', body }, res);
+    assert.equal(out.status, 400);
+    assert.equal(out.body.error.code, 'bad_request');
+    assert.equal(typeof out.body.error.message, 'string');
+  }
+});
+
+test('GET returns 405 with the error shape', async () => {
+  const { res, out } = fakeRes();
+  await categorizeHandler({ method: 'GET' }, res);
+  assert.equal(out.status, 405);
+  assert.equal(out.headers.Allow, 'POST');
+  assert.equal(out.body.error.code, 'method_not_allowed');
+});
+
+test('provider 429 → HTTP 429 rate_limited, other provider errors → 502', async () => {
+  for (const [status, expected, code] of [[429, 429, 'rate_limited'], [500, 502, 'provider_failed'], [null, 502, 'provider_failed']] as const) {
+    const h = postHandler(async () => { throw new ProviderError('Groq', status, 'boom'); });
+    const { res, out } = fakeRes();
+    await h({ method: 'POST', body: {} }, res);
+    assert.equal(out.status, expected);
+    assert.equal(out.body.error.code, code);
+  }
+});
+
+test('missing key → 500 server_misconfigured (no key leaked)', async () => {
+  const saved = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  const { res, out } = fakeRes();
+  await categorizeHandler({ method: 'POST', body: { text: 'hi', categories: CATS, corrections: [], now: NOW } }, res);
+  if (saved !== undefined) process.env.GROQ_API_KEY = saved;
+  assert.equal(out.status, 500);
+  assert.equal(out.body.error.code, 'server_misconfigured');
+});
