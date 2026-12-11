@@ -1,15 +1,16 @@
 // Figma 05 · Your categories. Owner: Person A.
 //
-// Every category with its note count, Unsorted first. "New category" adds one; each row can be renamed
+// A Favourites row on top (star + count → /favorites): not a category, so it can't be renamed or deleted.
+// Then every category with its note count, Unsorted first. "New category" adds one; each row can be renamed
 // or deleted inline, except Unsorted (built in). Deleting asks first and moves its notes to Unsorted.
 // Errors (empty or duplicate name) show under the row. Tapping a row → /category/[id].
-import { Feather } from '@expo/vector-icons';
+import { Feather, Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { H1, OutlineButton, Page, SearchBar, Sub } from '@/components/ui';
 import { addCategory, deleteCategory, renameCategory } from '@/lib/db';
-import { useCategories } from '@/lib/hooks';
+import { useCategories, useFavorites } from '@/lib/hooks';
 import { colors, fonts } from '@/theme';
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
@@ -17,6 +18,8 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something w
 export default function Categories() {
   const { data } = useCategories();
   const categories = data ?? [];
+  const { data: favorites } = useFavorites();
+  const favoriteCount = favorites?.length ?? 0;
 
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
@@ -70,6 +73,21 @@ export default function Categories() {
       <H1>Your categories</H1>
       <Sub>A place for every thought.</Sub>
       <View style={{ marginTop: 26, gap: 10 }}>
+        <Pressable
+          onPress={() => router.push('/favorites')}
+          style={({ pressed }) => [st.row, pressed && { opacity: 0.8 }]}
+          accessibilityLabel="Open Favourites"
+        >
+          <Ionicons name="star" size={22} color={colors.accent} />
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={st.name}>Favourites</Text>
+            <Text style={st.count}>
+              {favoriteCount} {favoriteCount === 1 ? 'note' : 'notes'}
+            </Text>
+          </View>
+          <Feather name="chevron-right" size={20} color={colors.secondary} />
+        </Pressable>
+
         {adding ? (
           <View>
             <View style={st.row}>
