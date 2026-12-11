@@ -16,6 +16,15 @@ function dayLabel(d: Date) {
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+/** Default time for a new reminder: in about an hour, rounded up to 5 minutes. */
+function defaultStart(): Date {
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
+  return d;
+}
+
+const isInPast = (d: Date) => d.getTime() < Date.now();
+
 export function reminderLabel(d: Date) {
   const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   return `${dayLabel(d)} · ${time}`;
@@ -36,11 +45,7 @@ function Stepper({ value, onUp, onDown, label }: { value: string; onUp: () => vo
 }
 
 export function TimePicker({ initial, onChange }: { initial?: Date; onChange: (d: Date) => void }) {
-  const start = initial ?? (() => {
-    const d = new Date(Date.now() + 60 * 60 * 1000); // default: in about an hour
-    d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
-    return d;
-  })();
+  const [start] = useState(() => initial ?? defaultStart()); // computed once, not on every render
 
   const [dayOffset, setDayOffset] = useState(() => {
     const t = new Date();
@@ -71,7 +76,7 @@ export function TimePicker({ initial, onChange }: { initial?: Date; onChange: (d
     d.setDate(d.getDate() + i);
     return { i, label: dayLabel(d) };
   });
-  const isPast = build().getTime() < Date.now();
+  const isPast = isInPast(build());
 
   return (
     <View style={st.box}>
