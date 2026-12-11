@@ -1,7 +1,8 @@
 // Shared building blocks that match the Figma components.
-import { Feather } from '@expo/vector-icons';
+// NoteEditor (Person C): plain-text note editor with checklist + favourite icons and tappable ☐/☑ lines.
+import { Feather, FontAwesome } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   Image,
   Keyboard,
@@ -12,6 +13,7 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -171,37 +173,196 @@ export function Label({ children }: { children: ReactNode }) {
   return <Text style={s.label}>{children}</Text>;
 }
 
-/* ---------- Editing toolbar (visual only for now) ---------- */
-export function EditingToolbar({ onDone }: { onDone?: () => void }) {
-  const tools: IconName[] = ['check-square', 'grid', 'paperclip', 'edit-3'];
-  return (
-    <View style={s.toolbar}>
-      <Text style={s.toolAa}>Aa</Text>
-      {tools.map((t) => (
-        <Feather key={t} name={t} size={22} color={colors.text} style={s.tool} />
-      ))}
-      <Pressable onPress={onDone} hitSlop={8} style={s.tool}>
-        <Feather name="x" size={22} color={colors.secondary} />
-      </Pressable>
-    </View>
-  );
+/* ---------- Note editor card ---------- */
+// Two icons in the card's top-right corner: checklist, and favourite (star; hidden when no
+// onToggleFavorite is passed). Checklists are plain text (CLAUDE.md): a line starting "☐ " is an open
+// item, "☑ " a done one. While the keyboard is closed and the note has items, lines show as tappable
+// checkboxes; tapping anywhere else opens the keyboard on that line. Enter on an item starts the next
+// item; Enter on an empty item ends the list.
+const OPEN = '☐ ';
+const DONE = '☑ ';
+const isItem = (line: string) => line.startsWith(OPEN) || line.startsWith(DONE);
+
+/** If `next` is `prev` with one "\n" typed in, where? (Prefers the cursor; -1 if it wasn't an Enter.) */
+function newlineAt(prev: string, next: string, cursor: number): number {
+  if (next.length !== prev.length + 1) return -1;
+  const fits = (i: number) =>
+    next[i] === '\n' && next.slice(0, i) === prev.slice(0, i) && next.slice(i + 1) === prev.slice(i);
+  if (fits(cursor)) return cursor;
+  let i = 0;
+  while (i < prev.length && next[i] === prev[i]) i++;
+  if (!fits(i)) return -1;
+  while (i > 0 && next[i - 1] === '\n') i--; // "a\n|\n" vs "a|\n\n" are the same text: take the earliest
+  return i;
 }
 
-/* ---------- Note editor card ---------- */
-export function NoteEditor({ value, onChangeText }: { value: string; onChangeText: (t: string) => void }) {
-  const typing = useKeyboardVisible();
+export function NoteEditor({
+  value,
+  onChangeText,
+  favorite = false,
+  onToggleFavorite,
+}: {
+  value: string;
+  onChangeText: (t: string) => void;
+  favorite?: boolean;
+  onToggleFavorite?: () => void;
+}) {
+  const input = useRef<TextInputInstance>(null);
+  const cursor = useRef(value.length); // last known caret position
+  const caretAfterFocus = useRef<number | null>(null);
+  const [editing, setEditing] = useState(false);
+  const lines = value.split('\n');
+  const showChecks = !editing && lines.some(isItem);
+
+  // Closing the keyboard (back button / swipe) also leaves edit mode, so the checkboxes come back.
+  useEffect(() => {
+    const hide = Keyboard.addListener('keyboardDidHide', () => {
+      input.current?.blur();
+      setEditing(false);
+    });
+    return () => hide.remove();
+  }, []);
+
+  const placeCaret = (at: number) => setTimeout(() => input.current?.setSelection(at, at), 0);
+
+  /** Opens the keyboard with the caret at `at`. */
+  const editAt = (at: number) => {
+    caretAfterFocus.current = at;
+    if (editing) placeCaret(at);
+    else {
+      setEditing(true); // read view → TextInput (mounts with autoFocus)
+      input.current?.focus(); // or it was already mounted
+    }
+  };
+
+  const change = (t: string) => {
+    const at = newlineAt(value, t, cursor.current);
+    if (at >= 0) {
+      const lineStart = t.lastIndexOf('\n', at - 1) + 1;
+      const line = t.slice(lineStart, at);
+      if (line.trim() === OPEN.trim() || line.trim() === DONE.trim()) {
+        // Enter on an empty item: drop the marker, end the list.
+        onChangeText(t.slice(0, lineStart) + t.slice(at + 1));
+        cursor.current = lineStart;
+        return placeCaret(lineStart);
+      }
+      if (isItem(line)) {
+        const caret = at + 1 + OPEN.length;
+        onChangeText(t.slice(0, at + 1) + OPEN + t.slice(at + 1));
+        cursor.current = caret;
+        return placeCaret(caret);
+      }
+    }
+    onChangeText(t);
+  };
+
+  /** Checklist icon: turns the current line into an item, or starts a new item under an existing one. */
+  const addItem = () => {
+    let next: string;
+    let caret: number;
+    if (!editing) {
+      // Keyboard closed: a new item at the end.
+      const sep = value === '' || value.endsWith('\n') ? '' : '\n';
+      next = value + sep + OPEN;
+      caret = next.length;
+    } else {
+      const at = Math.min(cursor.current, value.length);
+      const lineStart = value.lastIndexOf('\n', at - 1) + 1;
+      const nl = value.indexOf('\n', at);
+      const lineEnd = nl === -1 ? value.length : nl;
+      if (isItem(value.slice(lineStart, lineEnd))) {
+        next = value.slice(0, lineEnd) + '\n' + OPEN + value.slice(lineEnd);
+        caret = lineEnd + 1 + OPEN.length;
+      } else {
+        next = value.slice(0, lineStart) + OPEN + value.slice(lineStart);
+        caret = lineEnd + OPEN.length;
+      }
+    }
+    onChangeText(next);
+    cursor.current = caret;
+    editAt(caret);
+  };
+
+  /** Read view: ☐ ↔ ☑ on line i. */
+  const toggle = (i: number) => {
+    const next = [...lines];
+    next[i] = (next[i].startsWith(OPEN) ? DONE : OPEN) + next[i].slice(OPEN.length);
+    onChangeText(next.join('\n'));
+  };
+
+  /** Where line i ends in the text (caret goes there when the line is tapped). */
+  const endOfLine = (i: number) => lines.slice(0, i + 1).reduce((n, l) => n + l.length + 1, 0) - 1;
+
   return (
     <View style={s.editor}>
-      <TextInput
-        multiline
-        value={value}
-        onChangeText={onChangeText}
-        style={s.editorInput}
-        textAlignVertical="top"
-        placeholder="Start typing…"
-        placeholderTextColor={colors.secondary}
-      />
-      {typing ? null : <EditingToolbar />}
+      <View style={s.editorIcons}>
+        <Pressable accessibilityLabel="Add checklist item" onPress={addItem} hitSlop={8} style={s.editorIcon}>
+          <Feather name="check-square" size={20} color={colors.primary} />
+        </Pressable>
+        {onToggleFavorite ? (
+          <Pressable
+            accessibilityLabel={favorite ? 'Remove from favourites' : 'Add to favourites'}
+            accessibilityState={{ selected: favorite }}
+            onPress={onToggleFavorite}
+            hitSlop={8}
+            style={s.editorIcon}
+          >
+            {favorite ? (
+              <FontAwesome name="star" size={20} color={colors.accent} />
+            ) : (
+              <Feather name="star" size={20} color={colors.primary} />
+            )}
+          </Pressable>
+        ) : null}
+      </View>
+      {showChecks ? (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={s.editorRead} keyboardShouldPersistTaps="handled">
+          {lines.map((line, i) => {
+            const item = isItem(line);
+            const done = line.startsWith(DONE);
+            return (
+              <View key={i} style={s.readLine}>
+                {item ? (
+                  <Pressable
+                    onPress={() => toggle(i)}
+                    hitSlop={8}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: done }}
+                    style={[s.checkbox, s.readBox, done && s.checkboxOn]}
+                  >
+                    {done ? <Feather name="check" size={14} color={colors.inverse} /> : null}
+                  </Pressable>
+                ) : null}
+                <Pressable style={{ flex: 1 }} onPress={() => editAt(endOfLine(i))}>
+                  <Text style={[s.readText, done && s.readDone]}>{(item ? line.slice(OPEN.length) : line) || ' '}</Text>
+                </Pressable>
+              </View>
+            );
+          })}
+          {/* The empty space under the text: tap to keep writing at the end. */}
+          <Pressable style={{ flex: 1, minHeight: 80 }} onPress={() => editAt(value.length)} />
+        </ScrollView>
+      ) : (
+        <TextInput
+          ref={input}
+          multiline
+          autoFocus={editing}
+          value={value}
+          onChangeText={change}
+          onSelectionChange={(e) => (cursor.current = e.nativeEvent.selection.start)}
+          onFocus={() => {
+            setEditing(true);
+            const at = caretAfterFocus.current;
+            caretAfterFocus.current = null;
+            if (at !== null) placeCaret(at);
+          }}
+          onBlur={() => setEditing(false)}
+          style={s.editorInput}
+          textAlignVertical="top"
+          placeholder="Start typing…"
+          placeholderTextColor={colors.secondary}
+        />
+      )}
     </View>
   );
 }
@@ -346,9 +507,6 @@ export const s = StyleSheet.create({
   sub: { fontFamily: fonts.regular, color: colors.secondary, marginTop: 4 },
   label: { fontFamily: fonts.semibold, fontSize: 10, letterSpacing: 0.4, color: colors.secondary, marginTop: 16, marginBottom: 6 },
 
-  toolbar: { height: 56, backgroundColor: colors.muted, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
-  toolAa: { fontFamily: fonts.regular, fontSize: 25, color: colors.text },
-  tool: { padding: 12 },
 
   editor: {
     flex: 1,
@@ -360,15 +518,23 @@ export const s = StyleSheet.create({
     marginTop: 20,
     marginBottom: 12,
   },
+  editorIcons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 4, paddingTop: 8, paddingHorizontal: 8 },
+  editorIcon: { padding: 8 },
   editorInput: {
     flex: 1,
     paddingHorizontal: 19,
-    paddingTop: 21,
+    paddingTop: 4,
     fontFamily: fonts.regular,
     fontSize: 16,
     lineHeight: lh(16),
     color: colors.text,
   },
+
+  editorRead: { flexGrow: 1, paddingHorizontal: 19, paddingTop: 4 },
+  readLine: { flexDirection: 'row', alignItems: 'flex-start' },
+  readBox: { width: 20, height: 20, marginTop: (lh(16) - 20) / 2, marginRight: 10 },
+  readText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: lh(16), color: colors.text },
+  readDone: { color: colors.secondary, textDecorationLine: 'line-through' },
 
   tag: { alignSelf: 'flex-start', backgroundColor: colors.chip, borderRadius: 5, paddingHorizontal: 8, paddingVertical: 5 },
   tagText: { fontFamily: fonts.regular, fontSize: 11, color: colors.accent },
