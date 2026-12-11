@@ -1,7 +1,9 @@
 // Figma 02 · Recording  /  10 · Add recording to a saved note (?append=<noteId>). Owner: Person C.
 //
 // Starts the mic as soon as the screen opens (permission denied → /mic-error). Bars follow the voice
-// level; recording stops by itself at MAX_RECORDING_SECONDS.
+// level. Pause / Resume keeps one recording; while paused the bars go flat and the timer stops.
+// Recording stops by itself after MAX_RECORDING_SECONDS of recorded time (pauses don't count).
+// Finish works from paused too.
 // - New note: the audio is saved as a 'pending' note FIRST (captureVoice), then → /transcribing.
 //   "Save offline" skips transcription for now → /saved-offline.
 // - Append mode: transcribes right away and adds the text to the end of that note, then goes back.
@@ -50,27 +52,38 @@ export default function Recording() {
     router.replace({ pathname: offline ? '/saved-offline' : '/transcribing', params: { noteId: note.id } });
   };
 
-  // Start once on open; stop on its own at the time limit.
+  // Start once on open; stop on its own when the recorded time (pauses don't count) reaches the limit.
   useEffect(() => {
     let alive = true;
-    let limit: ReturnType<typeof setTimeout> | undefined;
+    let limit: ReturnType<typeof setInterval> | undefined;
     mic
       .start()
       .then((r) => {
         if (!alive) return;
         if (r === 'denied') return router.replace('/mic-error');
         setPhase('recording');
-        limit = setTimeout(() => finish(), MAX_RECORDING_SECONDS * 1000);
+        limit = setInterval(() => {
+          if (mic.recordedSeconds() >= MAX_RECORDING_SECONDS) {
+            clearInterval(limit);
+            finish();
+          }
+        }, 250);
       })
       .catch(() => alive && router.replace('/mic-error'));
     return () => {
       alive = false;
-      clearTimeout(limit);
+      clearInterval(limit);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mmss = `${String(Math.floor(mic.seconds / 60)).padStart(2, '0')}:${String(mic.seconds % 60).padStart(2, '0')}`;
   const live = phase === 'recording';
+  const paused = live && mic.isPaused;
+  const togglePause = () => {
+    if (!live) return;
+    if (mic.isPaused) mic.resume();
+    else mic.pause();
+  };
 
   if (phase === 'appendFailed' && append && appendUri) {
     return (
@@ -104,8 +117,15 @@ export default function Recording() {
       header={<TopBar title={append ? 'Add to note' : 'Recording'} />}
       actions={
         <>
-          <View style={{ flexDirection: 'row' }}>
-            <PrimaryButton label={phase === 'saving' ? 'Saving…' : 'Finish recording'} onPress={() => live && finish()} />
+          <View style={st.buttons}>
+            <View style={{ flex: 1 }}>
+              <OutlineButton label={paused ? 'Resume' : 'Pause'} onPress={togglePause} />
+            </View>
+            <PrimaryButton
+              label={phase === 'saving' ? 'Saving…' : 'Finish recording'}
+              onPress={() => live && finish()}
+              style={{ flex: 2 }}
+            />
           </View>
           <View style={st.links}>
             <Pressable onPress={() => router.replace('/mic-error')} hitSlop={8}>
@@ -134,7 +154,9 @@ export default function Recording() {
             </View>
           </View>
         </Pressable>
-        <Text style={st.state}>{phase === 'starting' ? 'Starting…' : phase === 'saving' ? 'Saving…' : 'Recording…'}</Text>
+        <Text style={st.state}>
+          {phase === 'starting' ? 'Starting…' : phase === 'saving' ? 'Saving…' : paused ? 'Paused' : 'Recording…'}
+        </Text>
         <Text style={[st.time, live && mic.secondsLeft <= 10 && { color: colors.accent }]}>
           {live && mic.secondsLeft <= 10 ? `${mmss} · ${mic.secondsLeft} s left` : mmss}
         </Text>
@@ -171,6 +193,7 @@ const st = StyleSheet.create({
   bar: { width: 4, borderRadius: 2, backgroundColor: colors.card },
   state: { fontFamily: fonts.medium, fontSize: 19, color: colors.text, marginTop: 20 },
   time: { fontFamily: fonts.medium, fontSize: 14, color: colors.secondary, marginTop: 4 },
+  buttons: { flexDirection: 'row', gap: 10 },
   links: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
   link: { fontFamily: fonts.regular, fontSize: 12, color: colors.secondary },
 });
