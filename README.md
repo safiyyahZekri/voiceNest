@@ -19,6 +19,27 @@ EXPO_PUBLIC_API_URL=https://<our-deployment>.vercel.app
 ```
 (No API keys in the app. Keys live only in `api/.env` and in Vercel.) Restart with `npx expo start -c` after changing it.
 
+## Android APK (for testing reminders and usability tests)
+
+Reminders are not reliable in Expo Go, so we test on a real build. Android only: an iPhone build needs a paid Apple Developer account.
+
+**Build** (free EAS tier, runs on Expo's servers, ~10–20 min; the server URL comes from `eas.json`, since `.env.local` is not uploaded):
+```
+cd app
+npx eas-cli login
+npx eas-cli init        # first time only: links the project to the Expo account
+npx eas-cli build -p android --profile preview
+```
+When it asks to generate a new Android keystore, answer **yes**. At the end it prints a link and a QR code to the `.apk`.
+
+**Install on a phone:**
+1. Open the link (or scan the QR code) on the phone and download the `.apk`.
+2. Open it. If Android blocks it, allow "Install unknown apps" for your browser / file manager.
+3. Open VoiceNest and **allow notifications** when asked.
+4. Settings → Apps → VoiceNest → Battery → **Unrestricted** (on some phones: "Don't optimize"). Otherwise Android puts the sleeping app's alarms on hold and reminders arrive late or never.
+
+Check: set a reminder 2 minutes ahead, lock the screen, wait. It should ring on time.
+
 ## Run the backend
 
 Deployed URL: https://<our-deployment>.vercel.app 
