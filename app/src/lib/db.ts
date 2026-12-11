@@ -232,11 +232,16 @@ function defined<T extends object>(obj: T): T {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
 }
 
+// Columns of NoteRow. We never use SELECT * for notes: it would also load `embedding` (thousands of
+// numbers per note) and `search_text` on every list read. Embeddings are read only by getEmbeddings().
+const NOTE_COLS = `id, owner_id, created_at, updated_at, deleted_at, title, body, category_id, category_source,
+  ai_suggested_category_id, source, status, audio_uri, reminder_at, reminder_notification_id, keywords, is_favorite`;
+
 const searchTextOf = (n: Pick<Note, 'title' | 'body' | 'keywords'>) => normalize(`${n.title} ${n.body} ${n.keywords.join(' ')}`);
 
 async function readNote(db: SQLite.SQLiteDatabase, id: ID, includeDeleted = false): Promise<Note | null> {
   const row = await db.getFirstAsync<NoteRow>(
-    `SELECT * FROM notes WHERE id = ? ${includeDeleted ? '' : 'AND deleted_at IS NULL'}`,
+    `SELECT ${NOTE_COLS} FROM notes WHERE id = ? ${includeDeleted ? '' : 'AND deleted_at IS NULL'}`,
     id,
   );
   return row ? toNote(row) : null;
@@ -347,7 +352,7 @@ export async function deleteCategory(id: ID): Promise<void> {
 export async function getNotesByCategory(categoryId: ID): Promise<Note[]> {
   const db = await database();
   const rows = await db.getAllAsync<NoteRow>(
-    'SELECT * FROM notes WHERE category_id = ? AND deleted_at IS NULL ORDER BY created_at DESC',
+    `SELECT ${NOTE_COLS} FROM notes WHERE category_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`,
     categoryId,
   );
   return rows.map(toNote);
@@ -386,7 +391,15 @@ export async function updateNote(id: ID, patch: NotePatch): Promise<Note> {
   const existing = await readNote(db, id, true);
   if (!existing) throw new Error(`Note ${id} not found`);
   const updated: Note = { ...existing, ...defined(patch), updatedAt: now() };
-  await writeNote(db, updated);
+  // The meaning fingerprint is made from title + body + keywords: if any changed, it is stale.
+  const textChanged =
+    updated.title !== existing.title ||
+    updated.body !== existing.body ||
+    JSON.stringify(updated.keywords) !== JSON.stringify(existing.keywords);
+  await db.withTransactionAsync(async () => {
+    await writeNote(db, updated);
+    if (textChanged) await db.runAsync('UPDATE notes SET embedding = NULL, embedding_model = NULL WHERE id = ?', id);
+  });
   changed();
   return updated;
 }
@@ -405,7 +418,7 @@ export async function searchNotes(query: string): Promise<Note[]> {
   const db = await database();
   const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
   const rows = await db.getAllAsync<NoteRow>(
-    `SELECT * FROM notes WHERE deleted_at IS NULL AND search_text LIKE ? ESCAPE '\\' ORDER BY created_at DESC`,
+    `SELECT ${NOTE_COLS} FROM notes WHERE deleted_at IS NULL AND search_text LIKE ? ESCAPE '\\' ORDER BY created_at DESC`,
     like,
   );
   return rows.map(toNote);
@@ -415,7 +428,7 @@ export async function searchNotes(query: string): Promise<Note[]> {
 export async function getUnfinishedNotes(): Promise<Note[]> {
   const db = await database();
   const rows = await db.getAllAsync<NoteRow>(
-    `SELECT * FROM notes WHERE deleted_at IS NULL AND (status = 'pending' OR category_source = 'none') ORDER BY created_at ASC`,
+    `SELECT ${NOTE_COLS} FROM notes WHERE deleted_at IS NULL AND (status = 'pending' OR category_source = 'none') ORDER BY created_at ASC`,
   );
   return rows.map(toNote);
 }
@@ -441,34 +454,63 @@ export async function getRecentCorrections(limit = 5): Promise<Correction[]> {
 export async function getPendingNotes(): Promise<Note[]> {
   const db = await database();
   const rows = await db.getAllAsync<NoteRow>(
-    `SELECT * FROM notes WHERE deleted_at IS NULL AND status = 'pending' ORDER BY created_at ASC`,
+    `SELECT ${NOTE_COLS} FROM notes WHERE deleted_at IS NULL AND status = 'pending' ORDER BY created_at ASC`,
   );
   return rows.map(toNote);
 }
 
 // ---- favourites + search by meaning (round 2) ----
-// STEP 0 PLACEHOLDERS: the names and shapes are final (D codes against them); Person A replaces the
-// bodies with real SQL after migration 3 (is_favorite, embedding, embedding_model). Until then they
-// return nothing, so favourites and "Related by meaning" stay empty without crashing.
 
 /** Starred notes, newest first. To star or unstar a note: updateNote(id, { isFavorite }). */
 export async function getFavoriteNotes(): Promise<Note[]> {
-  return []; // TODO(A): WHERE is_favorite = 1 AND deleted_at IS NULL ORDER BY created_at DESC
+  const db = await database();
+  const rows = await db.getAllAsync<NoteRow>(
+    `SELECT ${NOTE_COLS} FROM notes WHERE is_favorite = 1 AND deleted_at IS NULL ORDER BY created_at DESC`,
+  );
+  return rows.map(toNote);
 }
 
-/** Stores a note's meaning fingerprint and the model that made it. */
-export async function setEmbedding(_id: ID, _vector: number[], _model: string): Promise<void> {
-  // TODO(A): UPDATE notes SET embedding = JSON, embedding_model = ? WHERE id = ?   (no changed(): not visible)
+/** Stores a note's meaning fingerprint and the model that made it. No changed(): it is not visible in the UI. */
+export async function setEmbedding(id: ID, vector: number[], model: string): Promise<void> {
+  const db = await database();
+  await db.runAsync('UPDATE notes SET embedding = ?, embedding_model = ? WHERE id = ?', JSON.stringify(vector), model, id);
+}
+
+function parseVector(json: string): number[] | null {
+  try {
+    const v = JSON.parse(json);
+    return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'number') ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Every live note's fingerprint, for comparing against a search on the phone. */
 export async function getEmbeddings(): Promise<{ id: ID; vector: number[]; model: string }[]> {
-  return []; // TODO(A): live notes with an embedding
+  const db = await database();
+  const rows = await db.getAllAsync<{ id: string; embedding: string; embedding_model: string }>(
+    `SELECT id, embedding, embedding_model FROM notes
+      WHERE deleted_at IS NULL AND embedding IS NOT NULL AND embedding_model IS NOT NULL`,
+  );
+  const out: { id: ID; vector: number[]; model: string }[] = [];
+  for (const r of rows) {
+    const vector = parseVector(r.embedding);
+    if (vector) out.push({ id: r.id, vector, model: r.embedding_model });
+  }
+  return out;
 }
 
-/** Ready notes with no fingerprint yet, or one made by another model (the offline queue fills them in). */
-export async function getNotesNeedingEmbedding(_model: string): Promise<Note[]> {
-  return []; // TODO(A): status = 'ready' AND (embedding IS NULL OR embedding_model <> ?)
+/** Ready notes with no fingerprint yet, or one made by another model (the offline queue fills them in). Oldest first. */
+export async function getNotesNeedingEmbedding(model: string): Promise<Note[]> {
+  const db = await database();
+  const rows = await db.getAllAsync<NoteRow>(
+    `SELECT ${NOTE_COLS} FROM notes
+      WHERE deleted_at IS NULL AND status = 'ready'
+        AND (embedding IS NULL OR embedding_model IS NULL OR embedding_model <> ?)
+      ORDER BY created_at ASC`,
+    model,
+  );
+  return rows.map(toNote);
 }
 
 // ---- settings (tiny key-value store; Person C uses it for onboarding) ----
