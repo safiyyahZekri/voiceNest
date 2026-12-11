@@ -3,11 +3,15 @@
 // so the rest of the team can build the full flow first.
 import { readAudioBase64 } from './audio-files';
 import { API_BASE_URL, DEFAULT_SPEECH_LANGUAGE, USE_FAKE_API } from './config';
+import { normalize } from './normalize';
 import {
   UNSORTED_NAME,
   type ApiErrorBody,
   type CategorizeRequest,
   type CategorizeResponse,
+  type EmbedKind,
+  type EmbedRequest,
+  type EmbedResponse,
   type SpeechLanguage,
   type TranscribeRequest,
   type TranscribeResponse,
@@ -86,7 +90,37 @@ export async function categorizeNote(req: Omit<CategorizeRequest, 'now'>): Promi
   }
 }
 
+/**
+ * Meaning fingerprints for search (one vector per text, same order). Throws ApiError on failure:
+ * callers treat that as "try later" (notes) or "word search only" (queries).
+ * Fake mode: word-hash vectors, so texts sharing words come out similar — enough to build the flow.
+ */
+export async function embedTexts(texts: string[], kind: EmbedKind): Promise<EmbedResponse> {
+  if (texts.length === 0) return { vectors: [], model: USE_FAKE_API ? FAKE_EMBED_MODEL : '' };
+  if (USE_FAKE_API) {
+    await delay(300);
+    return { vectors: texts.map(fakeVector), model: FAKE_EMBED_MODEL };
+  }
+  return post<EmbedRequest, EmbedResponse>('/api/v1/embed', { texts, kind }, 20000);
+}
+
 // ---- helpers ----
+
+const FAKE_EMBED_MODEL = 'fake-word-hash-64';
+
+/** Same text → same vector; shared (normalized) words → similar vectors. Unit length, 64 numbers. */
+function fakeVector(text: string): number[] {
+  const v = new Array<number>(64).fill(0);
+  for (const word of normalize(text).split(' ')) {
+    if (!word) continue;
+    let h = 2166136261; // FNV-1a hash of the word picks its slot
+    for (let i = 0; i < word.length; i++) h = Math.imul(h ^ word.charCodeAt(i), 16777619);
+    const slot = (h >>> 0) % 64;
+    v.splice(slot, 1, (v.at(slot) ?? 0) + 1);
+  }
+  const len = Math.hypot(...v) || 1;
+  return v.map((x) => x / len);
+}
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

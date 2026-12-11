@@ -198,6 +198,7 @@ const toNote = (r: NoteRow): Note => ({
   reminderAt: r.reminder_at,
   reminderNotificationId: r.reminder_notification_id,
   keywords: parseKeywords(r.keywords),
+  isFavorite: false, // TODO(A): migration 3 adds is_favorite; read it here (and write it in writeNote)
 });
 
 function blankNote(): Omit<Note, keyof SyncFields> {
@@ -213,6 +214,7 @@ function blankNote(): Omit<Note, keyof SyncFields> {
     reminderAt: null,
     reminderNotificationId: null,
     keywords: [],
+    isFavorite: false,
   };
 }
 
@@ -423,6 +425,40 @@ export async function getRecentCorrections(limit = 5): Promise<Correction[]> {
     limit,
   );
   return rows.map((r) => ({ text: r.body.slice(0, 300), category: r.name ?? UNSORTED_NAME }));
+}
+
+/** Voice notes still waiting to be transcribed (shown on Home). Oldest first. */
+export async function getPendingNotes(): Promise<Note[]> {
+  const db = await database();
+  const rows = await db.getAllAsync<NoteRow>(
+    `SELECT * FROM notes WHERE deleted_at IS NULL AND status = 'pending' ORDER BY created_at ASC`,
+  );
+  return rows.map(toNote);
+}
+
+// ---- favourites + search by meaning (round 2) ----
+// STEP 0 PLACEHOLDERS: the names and shapes are final (D codes against them); Person A replaces the
+// bodies with real SQL after migration 3 (is_favorite, embedding, embedding_model). Until then they
+// return nothing, so favourites and "Related by meaning" stay empty without crashing.
+
+/** Starred notes, newest first. To star or unstar a note: updateNote(id, { isFavorite }). */
+export async function getFavoriteNotes(): Promise<Note[]> {
+  return []; // TODO(A): WHERE is_favorite = 1 AND deleted_at IS NULL ORDER BY created_at DESC
+}
+
+/** Stores a note's meaning fingerprint and the model that made it. */
+export async function setEmbedding(_id: ID, _vector: number[], _model: string): Promise<void> {
+  // TODO(A): UPDATE notes SET embedding = JSON, embedding_model = ? WHERE id = ?   (no changed(): not visible)
+}
+
+/** Every live note's fingerprint, for comparing against a search on the phone. */
+export async function getEmbeddings(): Promise<{ id: ID; vector: number[]; model: string }[]> {
+  return []; // TODO(A): live notes with an embedding
+}
+
+/** Ready notes with no fingerprint yet, or one made by another model (the offline queue fills them in). */
+export async function getNotesNeedingEmbedding(_model: string): Promise<Note[]> {
+  return []; // TODO(A): status = 'ready' AND (embedding IS NULL OR embedding_model <> ?)
 }
 
 // ---- settings (tiny key-value store; Person C uses it for onboarding) ----

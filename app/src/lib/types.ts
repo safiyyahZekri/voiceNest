@@ -45,6 +45,8 @@ export type Note = SyncFields & {
   reminderAt: string | null; // ISO; the real time, not a label
   reminderNotificationId: string | null; // from expo-notifications, to cancel it
   keywords: string[];
+  /** Starred by the user. NOT a category: a favourite stays in its own category AND shows in /favorites. */
+  isFavorite: boolean;
 };
 
 export const aiChanged = (n: Note) => n.aiSuggestedCategoryId !== null && n.aiSuggestedCategoryId !== n.categoryId;
@@ -77,6 +79,18 @@ export type CategorizeResponse = {
   cleanedText: string;
   title: string;
   keywords: string[];
+};
+
+/**
+ * Search by meaning: text → a "meaning fingerprint" (embedding vector). Notes with similar meaning get
+ * similar vectors, in any language. 'document' = a note being stored, 'query' = what the user searches for
+ * (some models embed the two slightly differently, so always say which).
+ */
+export type EmbedKind = 'document' | 'query';
+export type EmbedRequest = { texts: string[]; kind: EmbedKind }; // 1–50 texts, each ≤ 2000 characters
+export type EmbedResponse = {
+  vectors: number[][]; // one per text, same order
+  model: string; // stored with each note's vector; a different model = the note is embedded again
 };
 
 /** The one error shape every endpoint returns. */

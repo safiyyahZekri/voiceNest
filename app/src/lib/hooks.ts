@@ -28,3 +28,7 @@ export const useCategory = (id: ID) => useQuery<Category | null>(() => db.getCat
 export const useNotesByCategory = (categoryId: ID) => useQuery<Note[]>(() => db.getNotesByCategory(categoryId), [categoryId]);
 export const useNote = (id: ID) => useQuery<Note | null>(() => db.getNote(id), [id]);
 export const useSearch = (query: string) => useQuery<Note[]>(() => db.searchNotes(query), [query]);
+/** Starred notes, newest first (Favourites screen). */
+export const useFavorites = () => useQuery<Note[]>(db.getFavoriteNotes, []);
+/** Voice notes still waiting to be transcribed (the "waiting for internet" card on Home). */
+export const usePendingNotes = () => useQuery<Note[]>(db.getPendingNotes, []);

@@ -92,19 +92,20 @@ So nobody waits on anyone, these names are fixed now. Everyone codes against the
   - New: `type EmbedKind = 'document' | 'query'`, `type EmbedRequest = { texts: string[]; kind: EmbedKind }`, `type EmbedResponse = { vectors: number[][]; model: string }`.
 - `lib/api.ts`: `embedTexts(texts: string[], kind: EmbedKind): Promise<EmbedResponse>` — throws `ApiError` on failure. In fake mode it returns small fake vectors (same text → same vector) so the flow works without the server.
 - `api/openapi.yaml`: add `POST /api/v1/embed` with the shapes above (B refines it).
+- **Done in Step 0:** the items above, `getPendingNotes()` (real), the hooks `useFavorites()` / `usePendingNotes()`, and the `db.ts` functions below as **placeholders** (marked `TODO(A)`, they return nothing until A's migration). `isFavorite` reads as `false` until then.
 - Signatures A will implement in `lib/db.ts` (D codes against them):
   - `getFavoriteNotes(): Promise<Note[]>` — newest first. (Setting it: `updateNote(id, { isFavorite })`.)
   - `getPendingNotes(): Promise<Note[]>` — `status = 'pending'`, oldest first.
   - `setEmbedding(id: ID, vector: number[], model: string): Promise<void>`
   - `getEmbeddings(): Promise<{ id: ID; vector: number[]; model: string }[]>` — live notes that have one.
   - `getNotesNeedingEmbedding(model: string): Promise<Note[]>` — `status = 'ready'` with no embedding, or one from another model.
-- Hooks A will add in `lib/hooks.ts`: `useFavorites()`, `usePendingNotes()`.
+- Hooks in `lib/hooks.ts` (done): `useFavorites()`, `usePendingNotes()`.
 
 ### Person A — Database, favourites, categories
 
 1. **Migration 3** in `db.ts`: `is_favorite INTEGER NOT NULL DEFAULT 0`, `embedding TEXT` (JSON array), `embedding_model TEXT`. Map `isFavorite` in `toNote` / `writeNote`.
-2. The Step 0 functions above. **`updateNote` clears `embedding` when `title`, `body` or `keywords` change** (the text changed, so its meaning fingerprint is stale). Keep calling `changed()` after every write.
-3. `useFavorites()` and `usePendingNotes()` in `hooks.ts`.
+2. Replace the Step 0 placeholders (`getFavoriteNotes`, `setEmbedding`, `getEmbeddings`, `getNotesNeedingEmbedding`, `isFavorite` in `toNote`/`writeNote`) with real SQL. **`updateNote` clears `embedding` when `title`, `body` or `keywords` change** (the text changed, so its meaning fingerprint is stale). Keep calling `changed()` after every write.
+3. (Hooks are done in Step 0.)
 4. **Favourites screen** `app/src/app/favorites.tsx`: favourite notes newest first (same look as a category page, star in the title, no rename/delete).
 5. `categories.tsx`: a **Favourites** row at the top with a star icon and its count → `/favorites`. Not editable.
 6. `note-card.tsx`: a small star on favourite notes.
