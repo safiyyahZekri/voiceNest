@@ -12,39 +12,42 @@ Also read `app/AGENTS.md` (Expo rules: check the **SDK 58** docs before using an
 - A voice-first mobile app. Users capture ideas, tasks and errands by voice or text, in **Egyptian Arabic, English or a mix**.
 - The app transcribes speech, and the AI suggests **one of the user's own categories**. An optional reminder can be set.
 - Goal: show through usability testing that capture and retrieval take fewer steps than users' current methods.
-- Survey findings (181 responses): the top problems are forgetting notes after saving them (40%), mess (28%), effort to capture (20%) and finding notes (19%).
+- Survey findings (181 responses): the top problems are forgetting notes after saving them (40%), mess (28%), effort to capture (20%) and finding notes (19%). Top wanted features: reminders (57%), finding old notes (56%).
 
-**Team:** Safiyyah Ahmed Sherif Abdullah, Sara Aly Mohamed Ahmed Elsharaky Saleh, Basmala Mohamed Mohamed El-Barbry, Jana Ahmed Hamed El-Sayed El-Bialy; Salma Zekri helps. **Everyone tests on Android.**
+**Team:** Safiyyah Ahmed Sherif Abdullah, Sara Aly Mohamed Ahmed Elsharaky Saleh, Basmala Mohamed Mohamed El-Barbry, Jana Ahmed Hamed El-Sayed El-Bialy. **Everyone tests on Android.**
 
-**Done so far:** Milestone 1 (survey, personas, speech-to-text benchmark, sketches, Figma prototype); all Figma screens built in the app; manual reminder time picker; Step 0 shared contract (`app/src/lib/`, `api/openapi.yaml`).
+**Where we are:** Milestones 1 and 2 are done. The whole core loop works on `main`: record or type → transcript → AI category + reminder → save → browse, search, edit; SQLite on the phone; offline queue; notifications; onboarding saved in settings. **Now: Milestone 3** = the round-2 tasks in section 5, then the APK, then the first usability test.
 
 ## 2. Stack (decided — ask the group before changing)
 
-- **App:** React Native + **Expo SDK 58 in Expo Go** (nothing that needs a development build). expo-router with routes in `app/src/app/`. TypeScript. `@/` = `app/src/`.
-- Packages already installed: `expo-audio`, `expo-sqlite`, `expo-notifications`, `expo-file-system`, `expo-crypto`, `@expo/vector-icons`, `@expo-google-fonts/inter`. Still to add: `@react-native-community/netinfo` (Person D).
-- **Backend:** two stateless **Vercel functions**, no database.
-  - `POST /api/v1/transcribe`: m4a (base64) → mp3 with ffmpeg (`ffmpeg-static`) → **Cohere Transcribe Arabic** (`cohere-transcribe-arabic-07-2026`). Cohere does not accept m4a. `language` is required: `ar` for Arabic or mixed, `en` for English. Trial limits 5/min and 1,000/month; on a rate-limit error, fall back to **Groq Whisper large-v3**.
-  - `POST /api/v1/categorize`: **Groq**, not Cohere. Model `openai/gpt-oss-120b` (our Groq key has no Llama chat models; change with the `GROQ_CHAT_MODEL` env var). Input: text, the user's categories, recent corrections (few-shot). Output: one of the categories or "Unsorted", plus `reminderAt`, `cleanedText`, `title`, `keywords`. The server validates the category is in the list.
-  - Exact shapes: `api/openapi.yaml` (mirrored in `app/src/lib/types.ts`). Errors are always `{ "error": { "code", "message" } }`.
-- **Keys:** only in `api/.env` (gitignored) and Vercel environment variables. Never in the app, commits, screenshots or logs. ⚠️ The old Cohere and Groq keys were exposed in a screenshot: **rotate them** before deploying.
+- **App:** React Native + **Expo SDK 58**, run in Expo Go while developing (nothing that needs a development build). expo-router with routes in `app/src/app/`. TypeScript. `@/` = `app/src/`.
+- Installed: `expo-audio`, `expo-sqlite`, `expo-notifications`, `expo-file-system`, `expo-crypto`, `@react-native-community/netinfo`, `@expo/vector-icons`, `@expo-google-fonts/inter`.
+- **Expo Go limits:** reminders (local notifications) are **not reliable in Expo Go** — the library itself says to use a real build. They are tested on the **APK** (section 5, last step). If Expo Go shows `Cannot find native module 'ExpoCrypto'`, update Expo Go from the Play Store (it must support SDK 58).
+- **Backend:** stateless **Vercel functions** (`https://voicenest-api.vercel.app`), no database. Exact shapes: `api/openapi.yaml`, mirrored in `app/src/lib/types.ts`. Errors are always `{ "error": { "code", "message" } }`.
+  - `POST /api/v1/transcribe`: m4a (base64) → mp3 with ffmpeg → **Cohere Transcribe Arabic** (`cohere-transcribe-arabic-07-2026`); on rate limit or outage → **Groq Whisper large-v3**. `language`: `ar` (Arabic or mixed) or `en`.
+  - `POST /api/v1/categorize`: **Groq**, model `openai/gpt-oss-120b` (`GROQ_CHAT_MODEL` changes it). Returns one of the user's categories or "Unsorted", plus `reminderAt`, `cleanedText`, `title`, `keywords`. The server checks the category and refuses translated/summarized `cleanedText`.
+  - `POST /api/v1/embed` (**new, round 2**): note or search text → a "meaning fingerprint" (embedding vector) from **Google Gemini**. Used for search by meaning.
+- **Keys:** only in `api/.env` (gitignored) and Vercel environment variables. **Never in the app, commits, screenshots or logs, and never in `api/.env.example`** (it stays empty — it goes to GitHub). The app only needs the server address: `app/.env.local` with `EXPO_PUBLIC_API_URL=https://voicenest-api.vercel.app` (every teammate needs this file, or the app runs in fake mode).
 
-**Speech-to-text benchmark** (word error rate %, 75 of our own clips): Cohere 33.2 overall (Egyptian 26.6, English 19.8, mixed 43.9), ElevenLabs Scribe v2 40.4, Groq Whisper v3 60.8. Cohere was chosen. Benchmark code: `tools/stt-bench` on the `transcribeModelTest` branch.
+**Speech-to-text benchmark** (word error rate %, 75 of our own clips): Cohere 33.2 overall (Egyptian 26.6, English 19.8, mixed 43.9), ElevenLabs Scribe v2 40.4, Groq Whisper v3 60.8. Cohere was chosen. Code: `tools/stt-bench` on the `transcribeModelTest` branch.
 
 ## 3. Code rules
 
-- **Layers:** screens (UI only) → `lib/hooks.ts` (reads) → services (`notes-service.ts`, `reminders-service.ts`, `api.ts`) → `db.ts` (the only code that touches SQLite). Screens never call `fetch` or SQLite directly.
-- **Sync-ready data:** UUID ids made on the phone (`newId()`), `createdAt`, `updatedAt`, `deletedAt` (soft delete), `ownerId = "local"`, schema version + migrations.
+- **Layers:** screens (UI only) → `lib/hooks.ts` (reads) → services (`notes-service.ts`, `reminders-service.ts`, `semantic-search.ts`, `api.ts`) → `db.ts` (the only code that touches SQLite). Screens never call `fetch` or SQLite directly.
+- **Sync-ready data:** UUID ids made on the phone (`newId()`), `createdAt`, `updatedAt`, `deletedAt` (soft delete), `ownerId = "local"`, schema version + **numbered migrations** (never edit an old migration; add a new one).
 - **Unsorted** is a real category with a fixed id (`UNSORTED_ID`); it can't be renamed or deleted. Deleting a category moves its notes to Unsorted.
-- **Never block capture** on the network or the AI: save the note first (status `pending`), transcribe/categorize when online. Retries reuse the note's id (no duplicates). A category the user picked (`categorySource: 'user'`) is never overwritten. Audio is deleted after transcription.
-- **Routes pass the note id, not text:** `/recording` → `/transcribing?noteId=` → `/new-note?noteId=` → `/organize?noteId=`; failure/offline → `/saved-offline?noteId=`; typed note → `/new-note?mode=typed`; add a recording to a saved note → `/recording?append=<noteId>`.
-- **Reminders store the real time** (`reminderAt`, ISO) from the `TimePicker`, not a label. Use `reminderLabel(date)` only for display.
-- **Arabic-aware search:** `lib/normalize.ts` (أ/إ/آ→ا, ة→ه, ى→ي, strip diacritics and tatweel). Apply it to both query and text.
+- **Favourites is NOT a category.** It's a flag on the note (`isFavorite`). A favourite note stays in its own category AND shows in the Favourites list. Favourites can't be renamed or deleted, and the AI never suggests it.
+- **Never block capture** on the network or the AI: save the note first (status `pending`), transcribe/categorize/embed when online. Retries reuse the note's id. A category the user picked (`categorySource: 'user'`) is never overwritten. Audio is deleted after transcription.
+- **Routes pass the note id, not text:** `/recording` → `/transcribing?noteId=` → `/new-note?noteId=` → `/organize?noteId=`; failure/offline → `/saved-offline?noteId=`; typed note → `/new-note?mode=typed`; add a recording to a saved note → `/recording?append=<noteId>`; Favourites → `/favorites`.
+- **Reminders store the real time** (`reminderAt`, ISO). Use `reminderLabel(date)` only for display.
+- **Checklist format** (plain text, so search, the AI and note cards keep working): a line starting with `☐ ` is an open item, `☑ ` a done item. Nothing else marks a checklist.
+- **Search** = word search (Arabic-aware `normalize()`: أ/إ/آ→ا, ة→ه, ى→ي, no diacritics or tatweel) + search by meaning (embeddings). Offline, word search still works.
 - **API:** `lib/api.ts` is the only place that calls the backend; `lib/config.ts` the only place that knows the URL. With no `EXPO_PUBLIC_API_URL`, `api.ts` returns fakes.
-- **Backend:** OpenAPI contract first; thin handlers over plain logic modules; `TranscriptionService` and `Categorizer` behind interfaces, provider chosen by an environment variable.
-- `app/src/data/store.ts` is the **old prototype store**. Move your screens off it to `lib/`. Person A deletes it once nothing imports it.
+- **Backend:** OpenAPI contract first; thin handlers over plain logic modules; every provider behind an interface (`TranscriptionService`, `Categorizer`, `Embedder`), chosen by an environment variable.
 - **Expo Router gotchas:** don't pass style arrays to a child of `<Link asChild>` (use `router.push` in `onPress`). With typed routes, push dynamic routes as objects: `router.push({ pathname: '/note/[id]', params: { id } })`.
-- **UI:** reuse `components/ui.tsx` (Page, TopBar, PrimaryButton, Sheet, Pill, ...), `note-card.tsx`, `status-screen.tsx`, `time-picker.tsx`. Colors and fonts only from `theme/index.ts` (Moss Nest palette, Inter 400/500/600, Feather icons). User-facing Arabic is **Egyptian dialect, not MSA**.
-- Keep scope realistic for a semester; free tiers only. Not building: accounts, cloud database, sync, widgets, self-hosted models.
+- **UI:** reuse `components/ui.tsx` (Page, TopBar, PrimaryButton, OutlineButton, Sheet, Pill, NoteEditor, …), `note-card.tsx`, `status-screen.tsx`, `time-picker.tsx`. Colors and fonts only from `theme/index.ts` (Moss Nest palette, Inter 400/500/600, Feather icons). User-facing Arabic is **Egyptian dialect, not MSA**. No buttons that do nothing: a usability tester who taps a dead button thinks the app is broken.
+- Every file starts with a header comment saying what it does; keep it true when you change the file.
+- Keep scope realistic for a semester; free tiers only. Not building: accounts, cloud database, sync, widgets, self-hosted models, rich text (bold/highlight), dark mode (stretch only).
 
 ## 4. Screen ↔ Figma map
 
@@ -60,98 +63,124 @@ Figma file key `4GOsAvCl0acYOtrIhYNCDO`. Frames 402×756: Navigation bar (100) +
 | 04 / 04b Categorize and save + reminder | `organize.tsx` | D |
 | 05 Your categories | `categories.tsx` | A |
 | 06 Category | `category/[id].tsx` | A |
+| — Favourites (new) | `favorites.tsx` | A |
 | 07 Edit saved note + 08 Reminder + 09 Choose category sheets | `note/[id].tsx` | A |
 | 11 Search results | `search.tsx` | D |
 | 13 Mic not allowed | `mic-error.tsx` | C |
 | 14 Saved offline | `saved-offline.tsx` | D |
 
-## 5. Tasks
+## 5. Round 2 tasks (Milestone 3)
 
-Write your name next to your letter in the group chat. Each person works on their own branch and only edits their own files.
+Each person works on their own branch and only edits their own files.
 
-| | Area | Branch | Files you own |
+| | Area | Branch | Files you own this round |
 |---|---|---|---|
-| **A** | Database and categories | `a-database` | `lib/db.ts`, `lib/hooks.ts`, `categories.tsx`, `category/[id].tsx`, `note/[id].tsx`, deleting `data/store.ts` |
-| **B** | Backend | `b-backend` | `api/` (all), `lib/api.ts`, `lib/config.ts`, README run section |
-| **C** | Voice capture | `c-voice` | `recording.tsx`, `transcribing.tsx`, `mic-error.tsx`, `welcome.tsx`, `lib/use-voice-recorder.ts`, `lib/audio-files.ts` |
-| **D** | Text flow, home, search, reminders | `d-text-flow` | `new-note.tsx`, `organize.tsx`, `index.tsx`, `search.tsx`, `saved-offline.tsx`, `lib/notes-service.ts`, `lib/reminders-service.ts` |
-| all | Shared: ask the group first | | `lib/types.ts`, `lib/normalize.ts`, `_layout.tsx`, `components/`, `theme/`, `package.json` |
+| **A** | Database, favourites, categories | `a-favorites` | `lib/db.ts`, `lib/hooks.ts`, `categories.tsx`, `category/[id].tsx`, `favorites.tsx` (new), `note/[id].tsx`, `components/note-card.tsx`; deleting `data/store.ts` and `components/screen.tsx` |
+| **B** | Backend, meaning search API, APK | `b-embed` then `b-apk` | `api/` (all), `lib/api.ts`, `lib/config.ts`, `app/app.json`, `app/eas.json` (new), README |
+| **C** | Recording, consent, editor | `c-round2` | `recording.tsx`, `transcribing.tsx`, `mic-error.tsx`, `welcome.tsx`, `lib/use-voice-recorder.ts`, `lib/audio-files.ts`, **`NoteEditor` + `EditingToolbar` in `components/ui.tsx`** |
+| **D** | Home, search by meaning, new-note flow | `d-round2` | `index.tsx`, `search.tsx`, `new-note.tsx`, `organize.tsx`, `saved-offline.tsx`, `lib/notes-service.ts`, `lib/reminders-service.ts`, `lib/semantic-search.ts` (new) |
+| all | Shared: ask the group first | | `lib/types.ts`, `lib/normalize.ts`, `_layout.tsx`, the rest of `components/`, `theme/`, `package.json` |
 
-Everyone can start today: the fake `db.ts` and `api.ts` already behave like the real ones.
+**Order:** Step 0 → A and B merge first → C → D → the APK (B) → everyone tests on the APK → usability test round 1.
 
-### Person A — Database and categories
-1. Replace the inside of `lib/db.ts` with **expo-sqlite**. **Keep every exported function name and signature identical.**
-   - Tables `categories` and `notes` with all the fields in `types.ts` (`keywords` as JSON text). A `schema_version` table and a `migrate()` that runs numbered migrations.
-   - Seed on first launch: Unsorted (fixed `UNSORTED_ID`, `isSystem`) + University, Personal, Work, Ideas, Errands, Family. Drop the fake sample notes.
-   - Keep calling `changed()` after every write so `hooks.ts` refreshes screens.
-   - `searchNotes`: store a normalized copy of title + body + keywords (e.g. a `search_text` column filled with `normalize()`), query with `LIKE`.
-   - Add a tiny key-value `settings` table + `getSetting(key)` / `setSetting(key, value)` (Person C needs it for onboarding). Tell the group when the signatures are in.
-2. `categories.tsx` (Figma 05): list from `useCategories()` with note counts; "+" to add; rename and delete (not for Unsorted). Show errors from `addCategory`/`renameCategory` (duplicate, empty) inline.
-3. `category/[id].tsx` (Figma 06): `useCategory(id)` + `useNotesByCategory(id)`, newest first. Show a small "pending" marker on notes with `status === 'pending'`.
-4. `note/[id].tsx` (Figma 07–09): read with `useNote(id)`. Save with `organize(id, { categoryId, title, body, reminderAt })` from `notes-service`. The reminder sheet must keep the **Date** from `TimePicker` (and the presets) as `reminderAt` ISO; show it with `reminderLabel()`. Mic button → `router.push({ pathname: '/recording', params: { append: id } })`. Add a delete action that calls `discard(id)`.
-5. When A, C and D have moved off it, delete `data/store.ts`.
+### Step 0 — shared contract (C does it first, ~30 min, pushes straight to `main`)
 
-**Checkpoint:** add a note, fully close the app, reopen: the note, its category and reminder are still there. Rename and delete a category; its notes land in Unsorted.
+So nobody waits on anyone, these names are fixed now. Everyone codes against them.
 
-### Person B — Backend
-1. Accounts on Vercel, Cohere and Groq. **Create new keys** (the old ones leaked). Put them in `api/.env` locally and in Vercel environment variables.
-2. `api/package.json` (its own, separate from the app) with `ffmpeg-static`. Vercel functions in `api/v1/transcribe.(js|ts)` and `api/v1/categorize.(js|ts)` following `api/openapi.yaml` exactly.
-3. Structure: thin handler → logic module. `TranscriptionService` interface with `CohereTranscriber` and `GroqWhisperTranscriber`; `Categorizer` interface with `GroqCategorizer`. Provider picked by env var (e.g. `TRANSCRIBER=cohere`).
-4. Transcribe: decode base64 → write to `/tmp` → ffmpeg to mp3 → Cohere with `language`. On Cohere 429 → Groq Whisper large-v3. Return `{ text, provider }`.
-5. Categorize: Groq (`openai/gpt-oss-120b`) with JSON output. Prompt includes the categories, the corrections as examples, and `now` (to turn "بكرة الساعة 10" into `reminderAt`). If the returned category isn't in the list → "Unsorted". Prompt must handle Egyptian Arabic, English and mixed text.
-6. One error helper that always returns `{ error: { code, message } }` with the right status (400, 429, 502).
-7. Deploy. Test both endpoints with curl/Postman, **including Arabic and mixed clips**. Put the URL in the README.
-8. In `lib/api.ts`: replace the `readBase64` stub with `readAudioBase64` from `lib/audio-files.ts` (Person C writes it). Test the app with `EXPO_PUBLIC_API_URL` set in `app/.env.local`.
-9. Later: the deferred cleanup test (run Cohere transcripts through a Groq cleanup prompt and re-score with `bench.py`); README run instructions; start the milestone report.
+- `lib/types.ts`:
+  - `Note` gets `isFavorite: boolean` (default `false`).
+  - New: `type EmbedKind = 'document' | 'query'`, `type EmbedRequest = { texts: string[]; kind: EmbedKind }`, `type EmbedResponse = { vectors: number[][]; model: string }`.
+- `lib/api.ts`: `embedTexts(texts: string[], kind: EmbedKind): Promise<EmbedResponse>` — throws `ApiError` on failure. In fake mode it returns small fake vectors (same text → same vector) so the flow works without the server.
+- `api/openapi.yaml`: add `POST /api/v1/embed` with the shapes above (B refines it).
+- Signatures A will implement in `lib/db.ts` (D codes against them):
+  - `getFavoriteNotes(): Promise<Note[]>` — newest first. (Setting it: `updateNote(id, { isFavorite })`.)
+  - `getPendingNotes(): Promise<Note[]>` — `status = 'pending'`, oldest first.
+  - `setEmbedding(id: ID, vector: number[], model: string): Promise<void>`
+  - `getEmbeddings(): Promise<{ id: ID; vector: number[]; model: string }[]>` — live notes that have one.
+  - `getNotesNeedingEmbedding(model: string): Promise<Note[]>` — `status = 'ready'` with no embedding, or one from another model.
+- Hooks A will add in `lib/hooks.ts`: `useFavorites()`, `usePendingNotes()`.
 
-**Checkpoint:** both endpoints work from Postman with an Arabic clip, an English clip and a mixed one; a bad request returns the error shape.
+### Person A — Database, favourites, categories
 
-### Person C — Voice capture
-1. `lib/audio-files.ts`: `readAudioBase64(uri): Promise<string>` and `deleteAudio(uri): Promise<void>` using **expo-file-system** (check the SDK 58 docs for the current File API). Tell B and D when it's pushed (B uses the first; D swaps it into `notes-service.ts`).
-2. `lib/use-voice-recorder.ts`: a hook around **expo-audio** — permission, start, stop (returns the m4a uri), elapsed seconds, a level value for the bars, auto-stop at `MAX_RECORDING_SECONDS` (60).
-3. `welcome.tsx` (Figma 00): ask mic permission (the existing TODO). "Use typing only" hides the mic. Save onboarding with `setSetting` once Person A adds it (until then keep `store.ts`'s `onboarding`).
-4. `recording.tsx` (Figma 02/10): real recording, timer, live bars. Permission denied → `/mic-error`.
-   - New note: on Finish → `captureVoice(uri)` → `router.replace({ pathname: '/transcribing', params: { noteId } })`.
-   - With `?append=<noteId>`: `appendRecording(noteId, uri)` → back to the note; on failure show the error with **Try again** and **Type it instead**.
-5. `transcribing.tsx` (Figma 02b): call `transcribe(noteId)`. Success → `/new-note?noteId=`. Network/timeout error → `/saved-offline?noteId=` (the note is safe and the queue finishes it). Other errors → message with **Try again** / **Type it instead**.
-6. `mic-error.tsx` (Figma 13): explain, a button to open settings, and "Type it instead" → `/new-note?mode=typed`.
+1. **Migration 3** in `db.ts`: `is_favorite INTEGER NOT NULL DEFAULT 0`, `embedding TEXT` (JSON array), `embedding_model TEXT`. Map `isFavorite` in `toNote` / `writeNote`.
+2. The Step 0 functions above. **`updateNote` clears `embedding` when `title`, `body` or `keywords` change** (the text changed, so its meaning fingerprint is stale). Keep calling `changed()` after every write.
+3. `useFavorites()` and `usePendingNotes()` in `hooks.ts`.
+4. **Favourites screen** `app/src/app/favorites.tsx`: favourite notes newest first (same look as a category page, star in the title, no rename/delete).
+5. `categories.tsx`: a **Favourites** row at the top with a star icon and its count → `/favorites`. Not editable.
+6. `note-card.tsx`: a small star on favourite notes.
+7. `note/[id].tsx`: pass `favorite` / `onToggleFavorite` to `NoteEditor` (C builds it) and save with `updateNote(id, { isFavorite })`.
+8. Cleanup: delete `data/store.ts` and `components/screen.tsx` (nothing imports them); fix the 2 lint errors in `time-picker.tsx` (shared: tell the group).
 
-**Checkpoint:** on an Android phone, record Arabic speech, see "Transcribing…", land on the edit screen with text. In airplane mode, land on "Saved offline" and the note exists.
+**Checkpoint:** star a note → it shows in Favourites AND still in its category; unstar → gone from Favourites. Restart the app: still there.
 
-### Person D — Text flow, home, search, reminders
-1. `new-note.tsx` (Figma 03/03b): with `?noteId=` load via `useNote` and let the user edit; with `?mode=typed` start empty and call `captureText(text)` on Next. Then → `/organize?noteId=`.
-2. `organize.tsx` (Figma 04/04b): categories from `useCategories()`; call `suggest(noteId)` and pre-select the result (Unsorted if it fails); let the user change it. If the AI returned `reminderAt`, pre-fill the reminder with it (replaces the fake "tomorrow" regex). Keep the **Date** from `TimePicker`/presets. On Save → `organize(noteId, { categoryId, title, reminderAt })` → home or the category.
-3. `index.tsx` (Figma 01): mic → `/recording`, "Write a note instead" → `/new-note?mode=typed`, search bar → `/search`. Respect "typing only" from onboarding.
-4. `search.tsx` (Figma 11): `useSearch(query)`; highlight matches; right-to-left for Arabic.
-5. `saved-offline.tsx` (Figma 14): reassure, show the note is saved, back to home.
-6. `reminders-service.ts`: **expo-notifications** local notifications (Expo Go on Android supports local, not push). Ask permission, schedule at `reminderAt` with the note title, return the id; cancel by id. Tapping the notification opens `/note/[id]`.
-7. `notes-service.ts`: swap the `deleteAudio` stub for C's `lib/audio-files.ts`. Install `@react-native-community/netinfo` (`npx expo install`, tell the group first) and call `processQueue()` when the connection returns (ask the group to add the listener in `_layout.tsx`).
+### Person B — Backend (search by meaning) and the APK
 
-**Checkpoint:** type a note → suggested category → set a reminder 2 minutes ahead → save → it's in the category and the notification fires.
+1. **Gemini key:** create a free key in Google AI Studio. Put it in `api/.env` and in Vercel as `GEMINI_API_KEY` (never in `.env.example`).
+2. **`POST /api/v1/embed`** following the openapi contract: `{ texts, kind }` → `{ vectors, model }`.
+   - `lib/embedding/`: an `Embedder` interface + `GeminiEmbedder`; `EMBEDDER=gemini` (default), `GEMINI_EMBED_MODEL` to change the model. **Check the current Gemini docs** for the multilingual embedding model name and its task types (document vs query); don't trust memory.
+   - Validate: 1–50 texts, each ≤ 2000 characters; `kind` is `document` or `query`. Same error shape as the other endpoints.
+   - Tests with a fake embedder (no key needed), like the existing ones. Smoke test: "exam" vs "لازم اذاكر للامتحان بكرة" should be much closer than "exam" vs "اشتري عيش".
+3. `lib/api.ts`: the real `embedTexts` (Step 0 made the fake).
+4. Deploy, and tell the group when `/embed` is live.
+5. **Last, after everything is merged — the APK:**
+   - `app.json`: name `VoiceNest`, slug `voicenest`, scheme `voicenest`, `android.package` (e.g. `com.voicenest.app`); replace the default Expo icon and splash with the nest logo.
+   - `eas.json`: a `preview` profile with `"distribution": "internal"`, `"android": { "buildType": "apk" }`, and `"env": { "EXPO_PUBLIC_API_URL": "https://voicenest-api.vercel.app" }` (`.env.local` is not uploaded to the build servers).
+   - `cd app && npx eas-cli login && npx eas-cli init && npx eas-cli build -p android --profile preview` (free tier; builds run on Expo's servers, ~10–20 min).
+   - README: how to install the APK, then on the phone: allow notifications, and set **battery → unrestricted** for VoiceNest (Android puts sleeping apps' alarms on hold, so reminders arrive late or never).
+   - **No iPhone build:** installing on an iPhone needs a paid Apple Developer account ($99/year, TestFlight). iPhone users can still try it in Expo Go, without reliable reminders.
+
+**Checkpoint:** the APK installs on all four phones; a reminder 2 minutes ahead fires with the screen locked.
+
+### Person C — Recording, consent, editor
+
+1. **Step 0** (above), first.
+2. **Pause / resume recording** (`use-voice-recorder.ts` + `recording.tsx`):
+   - The hook gets `pause()`, `resume()` and `isPaused` (expo-audio's recorder can pause; check the SDK 58 docs for resuming).
+   - Recording screen: a **Pause / Resume** button next to **Finish recording**; while paused the bars stay flat, the label says "Paused", the timer stops.
+   - The 60-second limit counts **recorded time only** (replace the fixed timer with a check on the recorder's duration).
+   - Finish works from paused too. Append mode (`?append=`) gets the same buttons.
+3. **Complete the consent screen** (`welcome.tsx`), so it lists everything that leaves the phone, in plain words:
+   - your voice recording → turned into text (Cohere), then deleted;
+   - your note's text and your category names → to suggest a category and a reminder (Groq);
+   - your note's text and your search words → to search by meaning (Google);
+   - notes are stored only on your phone; nothing is kept online.
+   - An **"I agree"** checkbox must be ticked before "Allow microphone and continue" or "Use typing only" works. No "use without AI" option for now.
+4. **Editor** (`NoteEditor` in `components/ui.tsx`):
+   - **Remove `EditingToolbar`** (the dead Aa / grid / attach / pen buttons).
+   - Two icons in the **top-right corner of the editor card**: **checklist** and **favourite** (star; filled + accent colour when on).
+   - New props: `favorite?: boolean`, `onToggleFavorite?: () => void`. Hide the star when no handler is passed.
+   - Checklist icon: turns the current line into `☐ item` (or starts a new `☐ ` line).
+   - When the keyboard is closed, lines starting with `☐ ` / `☑ ` show as tappable checkboxes; a tap swaps `☐` ↔ `☑` and calls `onChangeText`. Tapping anywhere else edits the text as now.
+
+**Checkpoint:** pause at 0:10, wait, resume, finish at 0:20 → one recording with both parts. A checklist survives save + restart, and ticks toggle.
+
+### Person D — Home, search by meaning, new-note flow
+
+1. **Pending notes on Home** (`index.tsx`): with `usePendingNotes()`, a small card under the mic — "2 notes waiting for internet" — that opens the first one (or a list); hidden when there are none.
+2. **Embeddings for every note** (`notes-service.ts`):
+   - `indexNote(id)`: embeds `title + body + keywords` (`kind: 'document'`) and calls `setEmbedding`. Never throws (offline = try later).
+   - Call it after `organize()` and `saveEdits()`.
+   - `processQueue()` also backfills: `getNotesNeedingEmbedding(model)` → embed them (batch up to 50 per call).
+3. **Search by meaning** (`lib/semantic-search.ts`, new): `searchAll(query): Promise<{ exact: Note[]; related: Note[]; offline: boolean }>`.
+   - `exact` = today's word search (`db.searchNotes`).
+   - `related` = embed the query (`kind: 'query'`), cosine similarity against `getEmbeddings()` on the phone, top 10 above a threshold, minus the exact ones. Tune the threshold on ~20 real Arabic/English/mixed notes and write the number down.
+   - Offline or API error → `related: []`, `offline: true`.
+4. `search.tsx`: two sections — exact matches (highlighted as now), then **"Related by meaning"** (no highlight). Offline: a quiet line "Search by meaning needs internet".
+5. `new-note.tsx`: wire `NoteEditor`'s favourite (`captureText` / `saveEdits` take `isFavorite`) and the checklist.
+
+**Checkpoint:** save "لازم اذاكر للامتحان بكرة الصبح"; search "exam" → it appears under "Related by meaning". Airplane mode → word search still works.
+
+### After round 2 (all together)
+
+1. Everyone installs the APK. Full run on every phone: speak → pause/resume → transcript → category → reminder → star → save → find it in its category, in Favourites, and by meaning search → the reminder fires.
+2. Then **usability test round 1** (5 students, the 4 tasks from the Milestone 1 task list, think-aloud, measure completion / time / steps / errors, compare with their current method), fix the top issues, round 2 with SUS, final report.
 
 ## 6. Workflow
 
 1. `git switch main && git pull`, then `git switch -c <your-branch>` (from the table).
 2. Commit often; `git push -u origin <your-branch>`.
-3. Before a pull request: `cd app && npx tsc --noEmit && npx expo lint` (lint has some known errors in old screen files; don't add new ones in yours).
-4. **Merge order:** A and B first, then C and D. After every merge, everyone `git pull`s `main` and merges it into their branch.
+3. Before a pull request: `cd app && npx tsc --noEmit && npx expo lint` (don't add lint errors). Backend: `cd api && npm run typecheck && npm test`.
+4. **Merge order:** see section 5. After every merge, everyone `git pull`s `main` and merges it into their branch.
 5. New library? Tell the group first, install only with `npx expo install <name>`. If `package.json` or `package-lock.json` conflicts, don't hand-edit: take `main`'s version and re-run `npx expo install` for your package.
-6. Run: `cd app && npm install && npx expo start` (add `--tunnel` if the phone can't connect; `-c` to clear the cache). **Never** run `npm run reset-project`.
+6. Run: `cd app && npm install && npx expo start` (add `--tunnel` if the phone can't connect; `-c` to clear the cache, and after changing `.env.local`). **Never** run `npm run reset-project`.
 7. Windows: if `npm`/`npx` fails only in PowerShell, use `npm.cmd`/`npx.cmd` or `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
-
-## 7. After everyone merges (all four together)
-
-1. Full demo on `main`: **speak → transcript → edit → AI category → reminder → save → open the category → note is there → notification fires.**
-2. Test at least 10 times on every phone, in Arabic, mixed and English, plus once in airplane mode (note must survive and finish when back online).
-3. Fix crashes first, then visual details.
-4. Record a 1–2 minute backup demo video; finish the milestone report; prepare the usability test (task script, step counts vs. current methods, "did the user change the AI's suggestion" from `aiChanged()`).
-5. If time is short, cut in this order: category rename/delete, search highlighting, dark theme. The core capture loop comes first.
-
-**Later / stretch:** dark theme (palette in `theme/index.ts` has dark values in the table below), Groq cleanup pass for transcripts.
-
-| Token | Light | Dark |
-|---|---|---|
-| background | `#F4EFE6` | `#1C2117` |
-| text | `#2E3524` | `#EDE6D8` |
-| primary | `#5E6B3C` | `#A9B57E` |
-| accent | `#A57A4F` | `#D8AE83` |
