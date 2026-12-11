@@ -3,8 +3,8 @@ info:
   title: VoiceNest API
   version: 1.0.0
   description: |
-    Two stateless Vercel functions. No database, no accounts.
-    Keys (COHERE_API_KEY, GROQ_API_KEY) live only in Vercel environment variables and api/.env.
+    Three stateless Vercel functions. No database, no accounts.
+    Keys (COHERE_API_KEY, GROQ_API_KEY, GEMINI_API_KEY) live only in Vercel environment variables and api/.env.
     Every error uses the same shape: { "error": { "code": "...", "message": "..." } }.
     The app mirrors these types in app/src/lib/types.ts. Change both together.
 servers:
@@ -62,6 +62,9 @@ paths:
         against them there, so the server keeps nothing. Use kind "document" for notes and "query"
         for search words. The returned model name is stored with each vector: a new model means the
         notes are embedded again. Provider chosen by EMBEDDER (default gemini); key GEMINI_API_KEY.
+        Default model gemini-embedding-001 with task types RETRIEVAL_DOCUMENT / RETRIEVAL_QUERY, cut to
+        768 numbers; every vector is scaled to length 1, so similarity is a plain dot product.
+        The returned model looks like "gemini-embedding-001@768" (model name @ vector size).
       requestBody:
         required: true
         content:

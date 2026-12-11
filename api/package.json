@@ -2,7 +2,7 @@
   "name": "voicenest-api",
   "version": "1.0.0",
   "private": true,
-  "description": "VoiceNest backend: two stateless Vercel functions (transcribe, categorize). Contract: openapi.yaml",
+  "description": "VoiceNest backend: three stateless Vercel functions (transcribe, categorize, embed). Contract: openapi.yaml",
   "engines": {
     "node": ">=20"
   },
@@ -10,7 +10,8 @@
     "dev": "node --env-file=.env --import tsx scripts/dev-server.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "smoke": "bash scripts/smoke.sh"
+    "smoke": "bash scripts/smoke.sh",
+    "smoke:embed": "tsx scripts/smoke-embed.ts"
   },
   "dependencies": {
     "ffmpeg-static": "^5.2.0"

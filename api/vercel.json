@@ -8,6 +8,9 @@
     },
     "api/v1/categorize.ts": {
       "maxDuration": 30
+    },
+    "api/v1/embed.ts": {
+      "maxDuration": 30
     }
   }
 }

@@ -14,4 +14,8 @@ export type CategorizeResponse = {
   keywords: string[];
 };
 
+export type EmbedKind = 'document' | 'query';
+export type EmbedRequest = { texts: string[]; kind: EmbedKind };
+export type EmbedResponse = { vectors: number[][]; model: string };
+
 export const UNSORTED = 'Unsorted';

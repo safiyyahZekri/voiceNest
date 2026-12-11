@@ -1,14 +1,16 @@
 // Local server that runs the same handlers as Vercel, without a Vercel account.
-// Usage (from api/): npm run dev   → http://localhost:3000/api/v1/transcribe and /categorize
+// Usage (from api/): npm run dev   → http://localhost:3000/api/v1/transcribe, /categorize and /embed
 // Reads keys from api/.env. For the real Vercel runtime locally, use `npx vercel dev` instead.
 import { createServer } from 'node:http';
 import categorize from '../api/v1/categorize';
+import embed from '../api/v1/embed';
 import transcribe from '../api/v1/transcribe';
 import type { Handler, Res } from '../lib/http';
 
 const routes: Record<string, Handler> = {
   '/api/v1/transcribe': transcribe,
   '/api/v1/categorize': categorize,
+  '/api/v1/embed': embed,
 };
 const MAX_BODY = 4_500_000; // same as Vercel
 
@@ -58,5 +60,5 @@ const server = createServer(async (req, res) => {
 const port = Number(process.env.PORT) || 3000;
 server.listen(port, () => {
   console.log(`VoiceNest API on http://localhost:${port}`);
-  for (const k of ['COHERE_API_KEY', 'GROQ_API_KEY']) if (!process.env[k]) console.warn(`  ⚠ ${k} is not set (put it in api/.env)`);
+  for (const k of ['COHERE_API_KEY', 'GROQ_API_KEY', 'GEMINI_API_KEY']) if (!process.env[k]) console.warn(`  ⚠ ${k} is not set (put it in api/.env)`);
 });

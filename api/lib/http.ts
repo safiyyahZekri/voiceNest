@@ -48,12 +48,13 @@ export function requireEnv(name: string): string {
 /** fetch → JSON, mapping failures to ProviderError. */
 export async function fetchJson(provider: string, url: string, init: RequestInit, timeoutMs: number): Promise<any> {
   let r: Response;
+  let text: string;
   try {
     r = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    text = await r.text();
   } catch (e) {
     throw new ProviderError(provider, null, `request failed: ${e instanceof Error ? e.message : e}`);
   }
-  const text = await r.text();
   if (!r.ok) throw new ProviderError(provider, r.status, text.slice(0, 300));
   try {
     return JSON.parse(text);
