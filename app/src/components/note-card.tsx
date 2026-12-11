@@ -1,7 +1,7 @@
-// One note in a list (category page). Owner: shared (components/).
+// One note in a list (category page). Owner: Person A.
 // Shows the title (or "Untitled note"), the first line, and either the date or the category tag, plus
-// small icons for voice notes and reminders. Tapping it opens /note/[id].
-import { Feather } from '@expo/vector-icons';
+// small icons for voice notes and reminders; favourite notes get a small star next to the title. Tapping it opens /note/[id].
+import { Feather, Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useCategories } from '@/lib/hooks';
@@ -46,7 +46,10 @@ export function NoteCard({ note, showCategory, term }: { note: Note; showCategor
       style={({ pressed }) => [st.card, pressed && { opacity: 0.8 }]}
       accessibilityLabel={`Open ${title}`}
     >
-      <Text style={st.title} numberOfLines={1}>{title}</Text>
+      <View style={st.titleRow}>
+        <Text style={st.title} numberOfLines={1}>{title}</Text>
+        {note.isFavorite ? <Ionicons name="star" size={14} color={colors.accent} accessibilityLabel="Favourite" /> : null}
+      </View>
       <Highlight text={firstLine} term={term} />
       <View style={st.footer}>
         {showCategory ? <CategoryTag id={note.categoryId} /> : <Text style={st.date}>{formatDate(note.createdAt)}</Text>}
@@ -70,7 +73,8 @@ const st = StyleSheet.create({
     paddingBottom: 14,
     marginBottom: 10,
   },
-  title: { fontFamily: fonts.medium, fontSize: 18, lineHeight: lh(18), color: colors.text },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { flex: 1, fontFamily: fonts.medium, fontSize: 18, lineHeight: lh(18), color: colors.text },
   body: { fontFamily: fonts.regular, fontSize: 13, lineHeight: lh(13), color: colors.secondary, marginTop: 10 },
   hit: { fontFamily: fonts.semibold, color: colors.accent },
   footer: { flexDirection: 'row', alignItems: 'center', marginTop: 14, minHeight: 24 },
