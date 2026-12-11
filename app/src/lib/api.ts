@@ -101,7 +101,7 @@ export async function embedTexts(texts: string[], kind: EmbedKind): Promise<Embe
     await delay(300);
     return { vectors: texts.map(fakeVector), model: FAKE_EMBED_MODEL };
   }
-  return post<EmbedRequest, EmbedResponse>('/api/v1/embed', { texts, kind }, 20000);
+  return post<EmbedRequest, EmbedResponse>('/api/v1/embed', { texts, kind }, 25000);
 }
 
 // ---- helpers ----

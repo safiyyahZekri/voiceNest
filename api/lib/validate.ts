@@ -1,11 +1,13 @@
 // Request validation that follows openapi.yaml. Throws AppError(400) with a message saying what's wrong.
 import { AppError, badRequest } from './errors';
-import { UNSORTED, type CategorizeRequest, type Correction, type TranscribeRequest } from './types';
+import { UNSORTED, type CategorizeRequest, type Correction, type EmbedRequest, type TranscribeRequest } from './types';
 
 /** Vercel's request body limit is 4.5 MB; base64 adds a third, so the audio itself must stay under ~3.3 MB. */
 export const MAX_AUDIO_BYTES = 3_300_000;
 const MAX_TEXT = 5000;
 const MAX_CATEGORIES = 50;
+const MAX_EMBED_TEXTS = 50;
+const MAX_EMBED_TEXT = 2000;
 
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
@@ -46,4 +48,16 @@ export function parseCategorize(body: Record<string, unknown>): CategorizeReques
   if (typeof now !== 'string' || Number.isNaN(Date.parse(now))) throw badRequest('now must be an ISO date-time with offset, e.g. 2026-11-27T21:30:00+02:00.');
 
   return { text: text.trim(), categories: cats, corrections: corr, now };
+}
+
+export function parseEmbed(body: Record<string, unknown>): EmbedRequest {
+  const { texts, kind } = body;
+  if (kind !== 'document' && kind !== 'query') throw badRequest('kind must be "document" (a note) or "query" (search words).');
+  if (!Array.isArray(texts) || texts.length === 0) throw badRequest('texts must be a non-empty array of strings.');
+  if (texts.length > MAX_EMBED_TEXTS) throw new AppError(400, 'too_large', `At most ${MAX_EMBED_TEXTS} texts per request.`);
+  texts.forEach((t, i) => {
+    if (typeof t !== 'string' || t.trim() === '') throw badRequest(`texts[${i}] must be a non-empty string.`);
+    if (t.length > MAX_EMBED_TEXT) throw new AppError(400, 'too_large', `texts[${i}] is longer than ${MAX_EMBED_TEXT} characters.`);
+  });
+  return { texts: texts as string[], kind };
 }
