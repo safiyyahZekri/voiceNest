@@ -3,19 +3,27 @@
 // The start screen: big mic button → /recording, "Write a note instead" → /new-note?mode=typed,
 // search bar → /search. Sends first-time users to /welcome, and hides the mic in typing-only mode
 // (both read from the saved onboarding choice, lib/onboarding.ts).
+// Under the mic, a small card "N notes waiting for internet" shows while voice notes are still
+// untranscribed (usePendingNotes). Tapping it opens the oldest one on /saved-offline. Hidden when none.
 import { Feather } from '@expo/vector-icons';
 import { Redirect, router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Page, SearchBar } from '@/components/ui';
+import { usePendingNotes } from '@/lib/hooks';
 import { useOnboarding } from '@/lib/onboarding';
 import { colors, fonts, lh } from '@/theme';
 
 export default function Home() {
   const onboarding = useOnboarding(); // saved choice from the welcome screen
+  const { data: pending } = usePendingNotes(); // oldest first; hooks must run before the early returns below
   if (!onboarding) return null; // a few ms while it loads
   if (!onboarding.done) return <Redirect href="/welcome" />;
 
   const writeNote = () => router.push('/new-note?mode=typed');
+
+  const waiting = pending ?? [];
+  const waitingLabel = `${waiting.length} ${waiting.length === 1 ? 'note' : 'notes'} waiting for internet`;
+  const openWaiting = () => router.push({ pathname: '/saved-offline', params: { noteId: waiting[0].id } });
 
   return (
     <Page
@@ -47,6 +55,19 @@ export default function Home() {
             <Text style={st.hint}>Speak now. Organize it later.</Text>
           </>
         )}
+
+        {waiting.length > 0 && (
+          <Pressable
+            onPress={openWaiting}
+            style={st.waiting}
+            accessibilityRole="button"
+            accessibilityLabel={`${waitingLabel}. Tap to open.`}
+          >
+            <Feather name="cloud-off" size={18} color={colors.accent} />
+            <Text style={st.waitingText}>{waitingLabel}</Text>
+            <Feather name="chevron-right" size={18} color={colors.secondary} />
+          </Pressable>
+        )}
       </View>
     </Page>
   );
@@ -70,6 +91,19 @@ const st = StyleSheet.create({
   button: { width: 184, height: 184, borderRadius: 92, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   tap: { fontFamily: fonts.medium, fontSize: 17, color: colors.text, marginTop: 24 },
   hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.secondary, marginTop: 4, textAlign: 'center' },
+  waiting: {
+    marginTop: 20,
+    height: 44,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    gap: 10,
+  },
+  waitingText: { fontFamily: fonts.medium, fontSize: 13, color: colors.text },
   writeRow: {
     height: 52,
     borderRadius: 8,

@@ -1,14 +1,19 @@
 // Figma 11 · Search results. Owner: Person D.
 //
-// Searches as you type (after a short pause) through useSearch → db.searchNotes. Matching is Arabic-aware
-// (normalize(): أ/إ/آ = ا, ة = ه, no diacritics), and the matched part is highlighted in the original text
-// even when the letters differ. Arabic snippets are shown right-to-left.
+// Two sections:
+//  1. Exact matches: searches as you type (after a short pause) through useSearch → db.searchNotes. Matching is
+//     Arabic-aware (normalize(): أ/إ/آ = ا, ة = ه, no diacritics), and the matched part is highlighted in the
+//     original text even when the letters differ. Arabic snippets are shown right-to-left. Works offline, shows instantly.
+//  2. "Related by meaning": notes with a similar meaning but not the same words (lib/semantic-search.ts → searchAll).
+//     It needs internet, so it loads after a longer pause, never blocks the exact list, and has no highlight.
+//     Offline: a quiet line "Search by meaning needs internet"; word search keeps working.
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { H1, Page, SearchBar, Sub, Tag } from '@/components/ui';
 import { useCategories, useSearch } from '@/lib/hooks';
 import { normalize } from '@/lib/normalize';
+import { searchAll } from '@/lib/semantic-search';
 import type { Note } from '@/lib/types';
 import { colors, fonts, lh } from '@/theme';
 
@@ -82,6 +87,7 @@ function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+/** term = '' means no highlight (used for "Related by meaning": those notes may share no words with the query). */
 function ResultCard({ note, term, category }: { note: Note; term: string; category: string }) {
   const title = note.title.trim() || 'Untitled note';
   return (
@@ -101,6 +107,9 @@ function ResultCard({ note, term, category }: { note: Note; term: string; catego
   );
 }
 
+type Related = { notes: Note[]; offline: boolean; loading: boolean };
+const NO_RELATED: Related = { notes: [], offline: false, loading: false };
+
 export default function Search() {
   const [q, setQ] = useState('');
   const [term, setTerm] = useState('');
@@ -109,10 +118,34 @@ export default function Search() {
     return () => clearTimeout(t);
   }, [q]);
 
-  const { data: results } = useSearch(term);
+  const { data: results } = useSearch(term); // exact matches: local, instant, works offline
   const { data: cats } = useCategories();
   const nameOf = (id: string) => cats?.find((c) => c.id === id)?.name ?? 'Unsorted';
   const list = term ? (results ?? []) : [];
+
+  // Related by meaning: waits a bit longer than the exact search (it calls the API), and an older
+  // answer is thrown away if the text changed meanwhile.
+  const [related, setRelated] = useState<Related>(NO_RELATED);
+  useEffect(() => {
+    if (term.length < 2) {
+      setRelated(NO_RELATED);
+      return;
+    }
+    let alive = true;
+    setRelated({ notes: [], offline: false, loading: true });
+    const t = setTimeout(() => {
+      searchAll(term).then(
+        (r) => alive && setRelated({ notes: r.related, offline: r.offline, loading: false }),
+        () => alive && setRelated(NO_RELATED),
+      );
+    }, 400);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [term]);
+
+  const nothingFound = !!term && !!results && !list.length && !related.notes.length && !related.loading;
 
   return (
     <Page header={<SearchBar lead="back" value={q} onChangeText={setQ} autoFocus />} scroll>
@@ -126,11 +159,18 @@ export default function Search() {
       {list.map((n) => (
         <ResultCard key={n.id} note={n} term={term} category={nameOf(n.categoryId)} />
       ))}
-      {term && results && !list.length ? (
-        <Text style={{ fontFamily: fonts.regular, color: colors.secondary, marginTop: 30, textAlign: 'center' }}>
-          No notes found.
-        </Text>
+
+      {related.notes.length > 0 ? (
+        <>
+          <Text style={st.section}>Related by meaning</Text>
+          {related.notes.map((n) => (
+            <ResultCard key={n.id} note={n} term="" category={nameOf(n.categoryId)} />
+          ))}
+        </>
       ) : null}
+
+      {related.offline ? <Text style={st.quiet}>Search by meaning needs internet</Text> : null}
+      {nothingFound ? <Text style={st.empty}>No notes found.</Text> : null}
     </Page>
   );
 }
@@ -151,4 +191,7 @@ const st = StyleSheet.create({
   hit: { fontFamily: fonts.semibold, color: colors.accent },
   footer: { flexDirection: 'row', alignItems: 'center', marginTop: 14, minHeight: 24 },
   date: { fontFamily: fonts.regular, fontSize: 11, color: colors.secondary },
+  section: { fontFamily: fonts.semibold, fontSize: 13, color: colors.secondary, marginTop: 14, marginBottom: 10 },
+  quiet: { fontFamily: fonts.regular, fontSize: 12, color: colors.secondary, marginTop: 14, textAlign: 'center' },
+  empty: { fontFamily: fonts.regular, color: colors.secondary, marginTop: 30, textAlign: 'center' },
 });
