@@ -61,7 +61,9 @@ export async function appendRecording(noteId: ID, audioUri: string): Promise<Not
   const note = await mustGet(noteId);
   const { text } = await transcribeAudio(audioUri);
   await deleteAudio(audioUri);
-  return db.updateNote(noteId, { body: note.body ? `${note.body}\n\n${text}` : text });
+  const updated = await db.updateNote(noteId, { body: note.body ? `${note.body}\n\n${text}` : text });
+  void indexNote(noteId); // the text changed: new meaning fingerprint (not awaited, never throws)
+  return updated;
 }
 
 export type Suggestion = { categoryId: ID; title: string; reminderAt: string | null };
