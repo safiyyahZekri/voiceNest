@@ -5,11 +5,18 @@
 // - Retries reuse the note's id, so nothing is duplicated.
 // - A category the user picked (categorySource 'user') is never overwritten.
 // - Audio is deleted after transcription.
-import { ApiError, categorizeNote, transcribeAudio } from './api';
+// - Search by meaning: every ready note gets an embedding ("meaning fingerprint") made from
+//   title + body + keywords. indexNote() does one note right after a save; processQueue() backfills the rest.
+//   Embedding never blocks or fails a save: offline or API errors are swallowed and retried later.
+import { ApiError, categorizeNote, embedTexts, transcribeAudio } from './api';
 import { deleteAudio } from './audio-files';
 import * as db from './db';
 import { cancelReminder, scheduleReminder } from './reminders-service';
 import { UNSORTED_ID, type ID, type Note } from './types';
+
+const EMBED_BATCH = 50; // the API takes 1–50 texts per call
+const EMBED_MAX_CHARS = 2000; // the API refuses longer texts
+const EMBED_MODEL_KEY = 'embedModel'; // settings key: the model that made the newest fingerprints
 
 /** Step 1 (voice): save the recording right away as a pending note. Then call transcribe(). */
 export function captureVoice(audioUri: string): Promise<Note> {
@@ -22,11 +29,13 @@ export function captureText(text: string, title = ''): Promise<Note> {
 }
 
 /** Save edits made on the "Edit new note" screen before the user picks a category. */
-export function saveEdits(noteId: ID, edits: { title?: string; body?: string }): Promise<Note> {
-  return db.updateNote(noteId, {
+export async function saveEdits(noteId: ID, edits: { title?: string; body?: string }): Promise<Note> {
+  const note = await db.updateNote(noteId, {
     ...(edits.title !== undefined && { title: edits.title }),
     ...(edits.body !== undefined && { body: edits.body }),
   });
+  void indexNote(noteId); // the text changed, so its old fingerprint was cleared; make a new one
+  return note;
 }
 
 /**
@@ -85,6 +94,7 @@ export async function organize(
     ...(input.reminderAt !== undefined && { reminderAt: input.reminderAt }),
     reminderNotificationId,
   });
+  void indexNote(noteId); // not awaited: saving must never wait for the network
   if (updated.reminderAt && !updated.reminderNotificationId) {
     const id = await scheduleReminder(updated);
     if (id) return db.updateNote(noteId, { reminderNotificationId: id });
@@ -100,9 +110,65 @@ export async function discard(noteId: ID): Promise<void> {
   await db.deleteNote(noteId);
 }
 
+// ---- search by meaning: embeddings ----
+
+/** What gets embedded: title + body + keywords, cut to the API's limit. */
+const embedText = (n: Note): string =>
+  [n.title, n.body, n.keywords.join(' ')].filter(Boolean).join('\n').slice(0, EMBED_MAX_CHARS);
+
+/**
+ * Make and store one note's meaning fingerprint. NEVER throws: offline or an API error just means the
+ * note stays without one, and processQueue() fills it in later. Pending (not yet transcribed) notes are skipped.
+ */
+export async function indexNote(noteId: ID): Promise<void> {
+  try {
+    const note = await db.getNote(noteId);
+    if (!note || note.status !== 'ready') return;
+    const text = embedText(note);
+    if (!text.trim()) return;
+    const { vectors, model } = await embedTexts([text], 'document');
+    if (!vectors[0]) return;
+    const latest = await db.getNote(noteId);
+    if (!latest || embedText(latest) !== text) return; // edited meanwhile: that edit starts its own indexing
+    await db.setEmbedding(noteId, vectors[0], model);
+    await db.setSetting(EMBED_MODEL_KEY, model);
+  } catch {
+    // offline or API error: the offline queue backfills it
+  }
+}
+
+/**
+ * Embed every ready note that has no fingerprint (or one from another model), up to 50 per API call.
+ * Stops quietly on any error. Each note is tried once per run, so a failure can't loop forever.
+ */
+async function backfillEmbeddings(): Promise<void> {
+  try {
+    let model = (await db.getSetting(EMBED_MODEL_KEY)) ?? '';
+    const tried = new Set<ID>();
+    for (;;) {
+      const batch = (await db.getNotesNeedingEmbedding(model))
+        .filter((n) => !tried.has(n.id) && embedText(n).trim())
+        .slice(0, EMBED_BATCH);
+      if (batch.length === 0) return;
+      batch.forEach((n) => tried.add(n.id));
+      const res = await embedTexts(batch.map(embedText), 'document');
+      for (let i = 0; i < batch.length; i++) {
+        if (res.vectors[i]) await db.setEmbedding(batch[i].id, res.vectors[i], res.model);
+      }
+      if (res.model !== model) {
+        model = res.model;
+        await db.setSetting(EMBED_MODEL_KEY, model);
+      }
+    }
+  } catch {
+    // still offline, or the API is down: try again on the next processQueue()
+  }
+}
+
 /**
  * Offline queue: finish notes saved while offline. Call on app start and when the network returns.
  * Stops at the first network error (still offline). Notes the user organized are left alone.
+ * When everything else is done it also backfills missing embeddings.
  */
 let running = false;
 export async function processQueue(): Promise<void> {
@@ -128,6 +194,7 @@ export async function processQueue(): Promise<void> {
         // Other errors: skip this note, try the next one.
       }
     }
+    await backfillEmbeddings();
   } finally {
     running = false;
   }
