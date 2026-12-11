@@ -23,7 +23,12 @@ export default function Home() {
 
   const waiting = pending ?? [];
   const waitingLabel = `${waiting.length} ${waiting.length === 1 ? 'note' : 'notes'} waiting for internet`;
-  const openWaiting = () => router.push({ pathname: '/saved-offline', params: { noteId: waiting[0].id } });
+  // `?.`, not `.`: the React Compiler reads this value while rendering (to memoize the handler),
+  // even when the list is empty and the card is hidden.
+  const firstWaitingId = waiting[0]?.id;
+  const openWaiting = () => {
+    if (firstWaitingId) router.push({ pathname: '/saved-offline', params: { noteId: firstWaitingId } });
+  };
 
   return (
     <Page
