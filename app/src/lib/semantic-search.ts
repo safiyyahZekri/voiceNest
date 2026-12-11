@@ -11,12 +11,19 @@ import * as db from './db';
 import type { ID, Note } from './types';
 
 /**
- * Minimum cosine similarity for a note to count as "related". FIRST GUESS, NOT TUNED.
- * To tune it: save ~20 real Arabic / English / mixed notes, call debugRelatedScores() with queries that
- * should and should not match, and pick a number between the two groups. Then write the final number here.
- * (Fake mode uses word-hash vectors, so its scores mean something different. Tune against the real API.)
+ * A note counts as "related" when BOTH hold:
+ *   score >= RELATED_MIN_SCORE                   (a floor: clearly unrelated notes never show)
+ *   score >= best score - RELATED_MARGIN          (close to the best match for THIS query)
+ * Why two rules: Gemini scores shift from query to query ("doctor" finds the right note at 0.58,
+ * while "شوبنج" gives a wrong note 0.66), so no single cutoff works; the ranking itself is good.
+ * Tuned 2026-12-11 on the live API (gemini-embedding-001@768): 20 notes (Egyptian Arabic / English /
+ * mixed) × 10 queries in both languages, 2 right notes each.
+ *   0.55 alone: 20/20 found, 128 wrong   ·   0.61 alone: 18/20 found, 13 wrong
+ *   0.58 + margin 0.04: 18/20 found, 3 wrong  ← chosen
+ * Re-tune with debugRelatedScores() if the model changes. (Fake mode's word-hash scores mean something else.)
  */
-export const RELATED_MIN_SCORE = 0.55;
+export const RELATED_MIN_SCORE = 0.58;
+export const RELATED_MARGIN = 0.04;
 const MAX_RELATED = 10;
 const MIN_QUERY_CHARS = 2; // don't call the API for a single typed letter
 const MAX_QUERY_CHARS = 2000; // the API refuses longer texts
@@ -59,8 +66,10 @@ export async function searchAll(query: string): Promise<SearchResult> {
 
   try {
     const exactIds = new Set(exact.map((n) => n.id));
-    const top = (await scoreAll(q))
-      .filter((s) => s.score >= RELATED_MIN_SCORE && !exactIds.has(s.id))
+    const scored = await scoreAll(q); // best first
+    const best = scored[0]?.score ?? 0;
+    const top = scored
+      .filter((s) => s.score >= RELATED_MIN_SCORE && s.score >= best - RELATED_MARGIN && !exactIds.has(s.id))
       .slice(0, MAX_RELATED);
     const notes = await Promise.all(top.map((s) => db.getNote(s.id)));
     const related = notes.filter((n): n is Note => n !== null && n.deletedAt === null);
