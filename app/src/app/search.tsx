@@ -107,8 +107,8 @@ function ResultCard({ note, term, category }: { note: Note; term: string; catego
   );
 }
 
-type Related = { notes: Note[]; offline: boolean; loading: boolean };
-const NO_RELATED: Related = { notes: [], offline: false, loading: false };
+/** The last "related" answer and the search text it belongs to (an answer for older text is ignored). */
+type Related = { term: string; notes: Note[]; offline: boolean };
 
 export default function Search() {
   const [q, setQ] = useState('');
@@ -125,18 +125,14 @@ export default function Search() {
 
   // Related by meaning: waits a bit longer than the exact search (it calls the API), and an older
   // answer is thrown away if the text changed meanwhile.
-  const [related, setRelated] = useState<Related>(NO_RELATED);
+  const [answer, setAnswer] = useState<Related>({ term: '', notes: [], offline: false });
   useEffect(() => {
-    if (term.length < 2) {
-      setRelated(NO_RELATED);
-      return;
-    }
+    if (term.length < 2) return;
     let alive = true;
-    setRelated({ notes: [], offline: false, loading: true });
     const t = setTimeout(() => {
       searchAll(term).then(
-        (r) => alive && setRelated({ notes: r.related, offline: r.offline, loading: false }),
-        () => alive && setRelated(NO_RELATED),
+        (r) => alive && setAnswer({ term, notes: r.related, offline: r.offline }),
+        () => alive && setAnswer({ term, notes: [], offline: false }),
       );
     }, 400);
     return () => {
@@ -144,6 +140,8 @@ export default function Search() {
       clearTimeout(t);
     };
   }, [term]);
+  const fresh = term.length >= 2 && answer.term === term;
+  const related = { notes: fresh ? answer.notes : [], offline: fresh && answer.offline, loading: term.length >= 2 && !fresh };
 
   const nothingFound = !!term && !!results && !list.length && !related.notes.length && !related.loading;
 
