@@ -3,12 +3,14 @@
 // Edit a saved note's title, text, category and reminder (presets or the TimePicker; always a real date).
 // Save goes through organize(), which also re-schedules the reminder. The mic adds a recording to the end
 // of this note (/recording?append=<id>); the trash icon deletes it (discard) after a confirmation.
+// The star in the editor adds/removes the note from Favourites; it is saved right away (no Save needed).
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { TimePicker, reminderLabel } from '@/components/time-picker';
 import { CategoryChoice, IconSquare, NoteEditor, Page, Pill, PrimaryButton, Sheet, TopBar } from '@/components/ui';
+import { updateNote } from '@/lib/db';
 import { useCategories, useNote } from '@/lib/hooks';
 import { discard, organize } from '@/lib/notes-service';
 import { UNSORTED_ID } from '@/lib/types';
@@ -132,7 +134,12 @@ export default function NoteScreen() {
           </View>
           {reminderText ? <Text style={st.reminder}>Reminder: {reminderText}</Text> : null}
           <TextInput value={title} onChangeText={setTitle} style={st.title} placeholder="Title" placeholderTextColor={colors.secondary} />
-          <NoteEditor value={body} onChangeText={setBody} />
+          <NoteEditor
+            value={body}
+            onChangeText={setBody}
+            favorite={note.isFavorite}
+            onToggleFavorite={() => updateNote(note.id, { isFavorite: !note.isFavorite })}
+          />
         </Page>
       </>
 
