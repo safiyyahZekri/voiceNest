@@ -4,6 +4,8 @@
 // - ?noteId=<id>: a voice note just transcribed; the user fixes the text before categorizing.
 // - ?mode=typed: an empty editor; the note is created (captureText) when the user taps Categorize.
 // Either way → /organize?noteId=. Coming back from Organize edits the same note (no duplicates).
+// The editor's star (favourite) is kept here and saved together with the text; its checklist button and
+// tappable ☐ / ☑ boxes live inside NoteEditor (Person C), so the checklist is just text in `body`.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
@@ -19,6 +21,7 @@ export default function NewNote() {
   const { data: note, loading } = useNote(noteId ?? '');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [favorite, setFavorite] = useState(false);
   const [busy, setBusy] = useState(false);
   const filled = useRef(false);
   const createdId = useRef<string | null>(null); // typed note already saved (user came back from Organize)
@@ -28,10 +31,12 @@ export default function NewNote() {
       filled.current = true;
       setTitle(note.title);
       setBody(note.body);
+      setFavorite(note.isFavorite);
     }
   }, [note]);
 
-  const canContinue = body.trim().length > 0;
+  // Empty checklist boxes alone ("☐ ") are not a note.
+  const canContinue = body.replace(/[☐☑]/g, '').trim().length > 0;
 
   const next = async () => {
     if (busy || !canContinue) return;
@@ -39,9 +44,9 @@ export default function NewNote() {
     try {
       let id = noteId ?? createdId.current;
       if (id) {
-        await saveEdits(id, { title: title.trim(), body });
+        await saveEdits(id, { title: title.trim(), body, isFavorite: favorite });
       } else {
-        const created = await captureText(body, title.trim());
+        const created = await captureText(body, title.trim(), favorite);
         createdId.current = created.id;
         id = created.id;
       }
@@ -81,7 +86,12 @@ export default function NewNote() {
           style={st.title}
         />
         <Sub size={12}>{typed ? 'Typed note · Just now' : 'From your voice · Just now'}</Sub>
-        <NoteEditor value={body} onChangeText={setBody} />
+        <NoteEditor
+          value={body}
+          onChangeText={setBody}
+          favorite={favorite}
+          onToggleFavorite={() => setFavorite((f) => !f)}
+        />
       </Page>
     </>
   );

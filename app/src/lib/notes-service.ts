@@ -24,17 +24,22 @@ export function captureVoice(audioUri: string): Promise<Note> {
 }
 
 /** Step 1 (typed): save the text right away. */
-export function captureText(text: string, title = ''): Promise<Note> {
-  return db.saveNote({ source: 'text', status: 'ready', body: text, title });
+export function captureText(text: string, title = '', isFavorite = false): Promise<Note> {
+  return db.saveNote({ source: 'text', status: 'ready', body: text, title, isFavorite });
 }
 
 /** Save edits made on the "Edit new note" screen before the user picks a category. */
-export async function saveEdits(noteId: ID, edits: { title?: string; body?: string }): Promise<Note> {
+export async function saveEdits(
+  noteId: ID,
+  edits: { title?: string; body?: string; isFavorite?: boolean },
+): Promise<Note> {
   const note = await db.updateNote(noteId, {
     ...(edits.title !== undefined && { title: edits.title }),
     ...(edits.body !== undefined && { body: edits.body }),
+    ...(edits.isFavorite !== undefined && { isFavorite: edits.isFavorite }),
   });
-  void indexNote(noteId); // the text changed, so its old fingerprint was cleared; make a new one
+  // Only a text change makes the old fingerprint stale; starring alone doesn't.
+  if (edits.title !== undefined || edits.body !== undefined) void indexNote(noteId);
   return note;
 }
 
