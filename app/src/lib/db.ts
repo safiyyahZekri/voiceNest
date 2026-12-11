@@ -87,6 +87,14 @@ const MIGRATIONS: ((db: SQLite.SQLiteDatabase) => Promise<void>)[] = [
   async (db) => {
     await db.execAsync(`CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);`);
   },
+  // 3: favourites (a flag, not a category) + search by meaning (embedding = JSON array of numbers)
+  async (db) => {
+    await db.execAsync(`
+      ALTER TABLE notes ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE notes ADD COLUMN embedding TEXT;
+      ALTER TABLE notes ADD COLUMN embedding_model TEXT;
+    `);
+  },
 ];
 
 async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
@@ -160,6 +168,7 @@ type NoteRow = {
   reminder_at: string | null;
   reminder_notification_id: string | null;
   keywords: string;
+  is_favorite: number; // 0 or 1
 };
 
 const toCategory = (r: CategoryRow): Category => ({
@@ -198,7 +207,7 @@ const toNote = (r: NoteRow): Note => ({
   reminderAt: r.reminder_at,
   reminderNotificationId: r.reminder_notification_id,
   keywords: parseKeywords(r.keywords),
-  isFavorite: false, // TODO(A): migration 3 adds is_favorite; read it here (and write it in writeNote)
+  isFavorite: r.is_favorite === 1,
 });
 
 function blankNote(): Omit<Note, keyof SyncFields> {
@@ -237,7 +246,7 @@ async function writeNote(db: SQLite.SQLiteDatabase, n: Note): Promise<void> {
   await db.runAsync(
     `UPDATE notes SET updated_at = ?, deleted_at = ?, title = ?, body = ?, category_id = ?, category_source = ?,
        ai_suggested_category_id = ?, source = ?, status = ?, audio_uri = ?, reminder_at = ?,
-       reminder_notification_id = ?, keywords = ?, search_text = ? WHERE id = ?`,
+       reminder_notification_id = ?, keywords = ?, search_text = ?, is_favorite = ? WHERE id = ?`,
     n.updatedAt,
     n.deletedAt,
     n.title,
@@ -252,6 +261,7 @@ async function writeNote(db: SQLite.SQLiteDatabase, n: Note): Promise<void> {
     n.reminderNotificationId,
     JSON.stringify(n.keywords),
     searchTextOf(n),
+    n.isFavorite ? 1 : 0,
     n.id,
   );
 }
