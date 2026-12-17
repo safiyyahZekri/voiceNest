@@ -1,5 +1,6 @@
 // Microphone recording with expo-audio: start, pause / resume, stop, live level. Owner: Person C.
 // Pause keeps the same file: on Android, record() after pause() resumes it (expo-audio 58).
+// Web (iPhone home-screen app): records with the browser's MediaRecorder, mp4 on Safari.
 // `seconds` is recorded time only (it doesn't grow while paused), so the 60 s limit counts speech, not waiting.
 import {
   RecordingPresets,
@@ -10,7 +11,15 @@ import {
   type RecordingOptions,
 } from 'expo-audio';
 import { useCallback, useState } from 'react';
+import { Platform } from 'react-native';
 import { MAX_RECORDING_SECONDS } from './config';
+
+/** Web: Safari (every iPhone browser) records AAC in mp4, the same audio as our m4a, so the server's
+ *  ffmpeg step works unchanged. Other browsers fall back to webm (ffmpeg reads that too). */
+function webMimeType(): string {
+  const canAsk = typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function';
+  return canAsk && MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+}
 
 const OPTIONS: RecordingOptions = {
   ...RecordingPresets.HIGH_QUALITY, // .m4a (AAC) on Android and iOS
@@ -19,6 +28,7 @@ const OPTIONS: RecordingOptions = {
   isMeteringEnabled: true, // live level for the bars
   // 'document', not the default 'cache': a note saved offline keeps its audio until it's transcribed.
   directory: 'document',
+  web: { mimeType: Platform.OS === 'web' ? webMimeType() : 'audio/webm', bitsPerSecond: 64000 },
 };
 
 export type StartResult = 'recording' | 'denied';
