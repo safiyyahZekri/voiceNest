@@ -1,4 +1,4 @@
-// Minimal request/response types (the parts of Vercel's Node runtime we use), a fetch helper, and withKeys():
+// Minimal request/response types (the parts of Vercel's Node runtime we use), CORS for the web app, a fetch helper, and withKeys():
 // each key variable may hold several keys separated by commas ("key1,key2"), so when one runs out of its
 // daily/monthly quota the next one is used.
 import { AppError, ProviderError, sendError } from './errors';
@@ -10,13 +10,28 @@ export interface Req {
 export interface Res {
   status(code: number): Res;
   json(body: unknown): void;
+  end(): void;
   setHeader(name: string, value: string): unknown;
+}
+
+/** CORS, so the web (iPhone home-screen) app can call us from its own domain. No cookies or user data
+ *  ride on these requests and the provider keys never leave the server, so any origin is allowed. */
+function allowCors(res: Res): void {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Max-Age', '86400');
 }
 export type Handler = (req: Req, res: Res) => Promise<void>;
 
-/** Wraps a handler: POST only, JSON body required, errors go through sendError. */
+/** Wraps a handler: CORS preflight answered, POST only, JSON body required, errors go through sendError. */
 export function postHandler(run: (body: Record<string, unknown>) => Promise<unknown>): Handler {
   return async (req, res) => {
+    allowCors(res);
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
     try {
       if (req.method !== 'POST') {
         res.setHeader('Allow', 'POST');

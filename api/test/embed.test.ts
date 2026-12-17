@@ -14,6 +14,7 @@ function fakeRes() {
   const res: Res = {
     status(c) { out.status = c; return res; },
     json(b) { out.body = b; },
+    end() {},
     setHeader() {},
   };
   return { res, out };

@@ -25,6 +25,7 @@ function fakeRes() {
   const res: Res = {
     status(c) { out.status = c; return res; },
     json(b) { out.body = b; },
+    end() {},
     setHeader(n, v) { out.headers[n] = v; },
   };
   return { res, out };
@@ -172,6 +173,17 @@ test('GET returns 405 with the error shape', async () => {
   assert.equal(out.status, 405);
   assert.equal(out.headers.Allow, 'POST');
   assert.equal(out.body.error.code, 'method_not_allowed');
+});
+
+test('OPTIONS preflight → 204 with CORS headers; every response allows any origin', async () => {
+  const pre = fakeRes();
+  await categorizeHandler({ method: 'OPTIONS' }, pre.res);
+  assert.equal(pre.out.status, 204);
+  assert.equal(pre.out.headers['Access-Control-Allow-Origin'], '*');
+  assert.match(pre.out.headers['Access-Control-Allow-Methods'], /POST/);
+  const bad = fakeRes();
+  await categorizeHandler({ method: 'POST', body: { text: '' } }, bad.res);
+  assert.equal(bad.out.headers['Access-Control-Allow-Origin'], '*');
 });
 
 test('provider 429 → HTTP 429 rate_limited, other provider errors → 502', async () => {

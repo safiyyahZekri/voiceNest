@@ -48,6 +48,10 @@ const server = createServer(async (req, res) => {
     json(b) {
       send(status, b);
     },
+    end() {
+      res.writeHead(status);
+      res.end();
+    },
     setHeader(name, value) {
       res.setHeader(name, value);
     },
