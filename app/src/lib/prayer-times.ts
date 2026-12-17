@@ -1,4 +1,6 @@
 // Prayer-time reminders ("after Maghrib" → 15 min after Maghrib today). Figma 04d / 04d2 / 04e.
+// Understands "before" too, minutes said in the note ("بعد المغرب بخمس دقايق", "10 min before Isha"), and a
+// correction ("after Maghrib… sorry, before Maghrib"): the LAST mention wins.
 //
 // Times come from the AlAdhan API (method 5 = Egyptian General Authority of Survey), a month at a time,
 // cached in the settings table so they keep working offline. If the phone has never been online for that
@@ -44,29 +46,70 @@ export const GOVERNORATES: Governorate[] = [
 ];
 export const governorate = (id: string | null) => GOVERNORATES.find((g) => g.id === id) ?? null;
 
-// ---- spotting "after Maghrib" in a note ----
-// English and Egyptian Arabic spellings. "بعد المغرب" / "after maghrib" (also without "after": "المغرب").
+// ---- spotting "after Maghrib" / "before Maghrib" in a note ----
+// English and Egyptian Arabic spellings.
 const NAMES: [Prayer, RegExp][] = [
-  ['Fajr', /\b(fajr|fajer|dawn prayer)\b|الفجر|فجر/i],
-  ['Dhuhr', /\b(dhuhr|duhr|zuhr|zohr|dohr)\b|الظهر|الضهر/i],
-  ['Asr', /\b(asr|3asr)\b|العصر/i],
-  ['Maghrib', /\b(maghrib|maghreb|magrib)\b|المغرب/i],
-  ['Isha', /\b(isha|eshaa?|3esha)\b|العشاء|العشا/i],
+  ['Fajr', /\b(fajr|fajer|dawn prayer)\b|الفجر|فجر/gi],
+  ['Dhuhr', /\b(dhuhr|duhr|zuhr|zohr|dohr)\b|الظهر|الضهر/gi],
+  ['Asr', /\b(asr|3asr)\b|العصر/gi],
+  ['Maghrib', /\b(maghrib|maghreb|magrib)\b|المغرب/gi],
+  ['Isha', /\b(isha|eshaa?|3esha)\b|العشاء|العشا/gi],
 ];
-const AFTER = /\b(after)\b|بعد/i;
+const AFTER = /\b(after)\b|بعد/gi;
+const BEFORE = /\b(before)\b|قبل/gi;
 
-/** The prayer a note's reminder hangs on ("after Maghrib"), or null. Needs the word "after" / "بعد" too. */
-export function detectPrayer(text: string): Prayer | null {
-  if (!AFTER.test(text)) return null;
-  for (const [p, re] of NAMES) {
-    const m = re.exec(text);
-    if (!m) continue;
-    // "after" must come before the prayer, within a few words.
-    const before = text.slice(Math.max(0, m.index - 20), m.index);
-    if (AFTER.test(before)) return p;
-  }
+/** What the note said about a prayer. minutes = said in the note (else null: use Settings' offset). */
+export type PrayerMention = { prayer: Prayer; before: boolean; minutes: number | null };
+
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const toLatin = (t: string) => t.replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)));
+// Spoken amounts: "5 min", "خمس دقايق", "ربع ساعة", "نص ساعة", "ساعة".
+const WORDS: [RegExp, number][] = [
+  [/ربع ساع[هة]|quarter of an hour|quarter hour/i, 15],
+  [/(?<![\p{L}])ب?(عشرين|عشرينه)\s*(دقيقة|دقيقه|دقايق)/iu, 20],
+  [/نص ساع[هة]|نصف ساع[هة]|half an hour|half hour/i, 30],
+  [/(?<![\p{L}])ب?(خمس|خمسة|خمسه)\s*(دقايق|دقائق|دقيقة|دقيقه)/iu, 5],
+  [/(?<![\p{L}])ب?(عشر|عشرة|عشره)\s*(دقايق|دقائق|دقيقة|دقيقه)/iu, 10],
+  [/(?<![\p{L}])ب?(تلت|ثلث) ساع[هة]/iu, 20],
+  [/\b(an|one) hour\b|(?<![\p{L}])ب?ساع[هة](?![\p{L}])/iu, 60],
+];
+function minutesIn(t: string): number | null {
+  const n = /(\d{1,3})\s*(min|mins|minute|minutes|دقايق|دقائق|دقيقة|دقيقه|د)(?![\p{L}])/iu.exec(toLatin(t));
+  if (n) return Number(n[1]);
+  for (const [re, m] of WORDS) if (re.test(t)) return m;
   return null;
 }
+
+/** The prayer a reminder hangs on ("after Maghrib", "قبل العشا بربع ساعة"), or null. The last mention wins. */
+export function detectPrayer(text: string): PrayerMention | null {
+  let best: (PrayerMention & { at: number }) | null = null;
+  for (const [prayer, re] of NAMES) {
+    re.lastIndex = 0;
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      // "after" / "before" must come shortly before the prayer name; the nearest one counts.
+      const lead = text.slice(Math.max(0, m.index - 30), m.index);
+      const last = (r: RegExp) => {
+        let at = -1;
+        r.lastIndex = 0;
+        for (let x = r.exec(lead); x; x = r.exec(lead)) at = x.index;
+        return at;
+      };
+      const a = last(AFTER);
+      const b = last(BEFORE);
+      if (a < 0 && b < 0) continue;
+      const before = b > a;
+      // Minutes are said around the phrase: "5 min after Maghrib" or "بعد المغرب بخمس دقايق".
+      const end = m.index + m[0].length;
+      const tail = text.slice(end, end + 22).split(/\b(?:after|before)\b|بعد|قبل/i)[0];
+      const minutes = minutesIn(tail) ?? minutesIn(lead.slice(Math.max(a, b) - 18 < 0 ? 0 : Math.max(a, b) - 18));
+      if (!best || m.index > best.at) best = { prayer, before, minutes, at: m.index };
+    }
+  }
+  return best ? { prayer: best.prayer, before: best.before, minutes: best.minutes } : null;
+}
+
+/** Signed minutes from the prayer: negative = before. Uses the note's own minutes, else Settings' offset. */
+export const mentionOffset = (m: PrayerMention, settingsOffset: number) => (m.before ? -1 : 1) * (m.minutes ?? settingsOffset);
 
 // ---- times ----
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -165,8 +208,8 @@ function at(day: Date, hhmm: string): Date {
 export type PrayerReminder = { prayer: Prayer; prayerAt: Date; remindAt: Date };
 
 /**
- * The next time to remind "offset minutes after <prayer>": today if that is still ahead, else tomorrow.
- * Null if the governorate is unknown.
+ * The next time to remind "offset minutes after <prayer>" (negative offset = before): today if that is
+ * still ahead, else tomorrow. Null if the governorate is unknown.
  */
 export async function nextPrayerReminder(prayer: Prayer, govId: string | null, offsetMin: number, now = new Date()): Promise<PrayerReminder | null> {
   const g = governorate(govId);
@@ -182,6 +225,6 @@ export async function nextPrayerReminder(prayer: Prayer, govId: string | null, o
 
 export const offsetLabel = (min: number) => (min === 0 ? 'At prayer time' : `${min} min after`);
 
-/** "15 min after Maghrib" / "At Maghrib". */
+/** "15 min after Maghrib" / "10 min before Isha" / "At Maghrib". */
 export const prayerPhrase = (prayer: Prayer, offsetMin: number) =>
-  offsetMin === 0 ? `At ${prayer}` : `${offsetMin} min after ${prayer}`;
+  offsetMin === 0 ? `At ${prayer}` : `${Math.abs(offsetMin)} min ${offsetMin < 0 ? 'before' : 'after'} ${prayer}`;

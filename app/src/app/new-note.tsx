@@ -19,6 +19,7 @@ import {
   MoveMatchesSheet,
   ReminderSheet,
   SaveStrip,
+  detectReminder,
   futureDate,
   reminderTitle,
   type Detected,
@@ -28,8 +29,8 @@ import { GovernorateSheet, SplitDialog } from '@/components/settings-sheets';
 import { Dialog, NoteEditor, OutlineButton, Page, PrimaryButton, Sub, Toast, TopBar, useKeyboardVisible } from '@/components/ui';
 import { alarmPossible, asksForAlarm } from '@/lib/alarm';
 import { useCategories, useNote } from '@/lib/hooks';
-import { captureText, organize, saveEdits, setSplit, suggestText, type Suggestion } from '@/lib/notes-service';
-import { detectPrayer, nextPrayerReminder, type Prayer } from '@/lib/prayer-times';
+import { captureText, organize, saveEdits, setSplit, splitSentences, suggestText, type Suggestion } from '@/lib/notes-service';
+import { prayerPhrase } from '@/lib/prayer-times';
 import { getSettings, updateSettings, useSettings } from '@/lib/settings';
 import { UNSORTED_ID, type Category, type ID } from '@/lib/types';
 import { fonts, lh, makeStyles, useTheme } from '@/theme';
@@ -45,7 +46,7 @@ type SheetState =
   | { kind: 'none' }
   | { kind: 'category' }
   | { kind: 'reminder' }
-  | { kind: 'governorate'; prayer: Prayer }
+  | { kind: 'governorate' }
   | { kind: 'splitAsk'; parts: string[] }
   | { kind: 'splitOffer'; parts: string[] }
   | { kind: 'move'; category: Category };
@@ -90,6 +91,9 @@ export default function ReviewAndSave() {
   const touchedTitle = useRef(false);
   const splitOffered = useRef(false);
   const createdId = useRef<ID | null>(null);
+  const touchedBody = useRef(false); // the user typed in the editor: don't swap in the AI's cleaned text
+  const lastAsk = useRef<{ text: string; aiIso: string | null } | null>(null); // waiting for a governorate
+  const [original, setOriginal] = useState<string | null>(null); // raw transcript, when the AI tidied it
   const filled = useRef(false);
 
   /** A time found in the note: use it unless the user already set the reminder themselves. */
@@ -103,15 +107,26 @@ export default function ReviewAndSave() {
       });
   };
 
-  const applyPrayer = async (prayer: Prayer, govId: string, text: string) => {
-    const s = getSettings();
-    const p = await nextPrayerReminder(prayer, govId, s.prayerOffset);
-    if (!p) return;
-    offerTime({ date: p.remindAt, prayer: p, offset: s.prayerOffset }, text);
-    if (!s.prayerToastShown) {
-      const when = s.prayerOffset ? `${s.prayerOffset} min after ${prayer}` : `${prayer} time`;
-      setToast(`Reminder set for ${when}. You can change this in Settings › Prayer times.`);
-      void updateSettings({ prayerToastShown: true });
+  /** Reminder from the text: a prayer mention ("before Maghrib by 5 min") or the AI's time. */
+  const applyReminder = async (text: string, aiIso: string | null, govId?: string) => {
+    const r = await detectReminder(text, aiIso, govId);
+    if (r.needsGovernorate) {
+      lastAsk.current = { text, aiIso };
+      setSheet({ kind: 'governorate' });
+      return;
+    }
+    if (r.detected) {
+      offerTime(r.detected, text);
+      const s = getSettings();
+      if (r.detected.prayer && !s.prayerToastShown) {
+        setToast(
+          `Reminder set for ${prayerPhrase(r.detected.prayer.prayer, r.detected.offset).toLowerCase()}. You can change the usual minutes in Settings › Prayer times.`,
+        );
+        void updateSettings({ prayerToastShown: true });
+      }
+    } else {
+      setDetected(null);
+      if (!touchedReminder.current) setDraft({ at: null, alarm: false, fromNote: false });
     }
   };
 
@@ -127,27 +142,24 @@ export default function ReviewAndSave() {
     if (!fixed && !touchedCategory.current) setCategoryId(s.categoryId);
     if (!touchedTitle.current && s.title) setTitle((t) => t || s.title);
 
-    const prayer = detectPrayer(text);
-    const gov = getSettings().governorate;
-    if (prayer && gov) await applyPrayer(prayer, gov, text);
-    else if (prayer) setSheet({ kind: 'governorate', prayer });
-    else {
-      const d = futureDate(s.reminderAt);
-      if (d) offerTime({ date: d, prayer: null, offset: 0 }, text);
-      else {
-        setDetected(null);
-        if (!touchedReminder.current) setDraft({ at: null, alarm: false, fromNote: false });
-      }
+    // A recording's raw transcript ("<hesitation>", misheard words): show the AI's cleaned-up version
+    // instead, until the user edits it themselves. "Show original" puts the raw text back.
+    let finalText = text;
+    if (!typed && !touchedBody.current && s.cleanedText.trim() && s.cleanedText !== text) {
+      setOriginal(text);
+      setBody(s.cleanedText);
+      suggestedFor.current = s.cleanedText; // already asked about this text
+      finalText = s.cleanedText;
     }
 
+    await applyReminder(finalText, s.reminderAt);
+
     // A recording that mixes topics: offer to split it, once (Settings › Split recordings › AI).
+    // The scissors in the editor stay there for splitting by hand any time.
     const cfg = getSettings();
     if (!typed && s.parts.length >= 2 && !splitOffered.current && (cfg.splitAI || !cfg.splitAsked)) {
       splitOffered.current = true;
-      setSheet({
-        kind: cfg.splitAsked ? 'splitOffer' : 'splitAsk',
-        parts: s.parts,
-      });
+      setSheet({ kind: cfg.splitAsked ? 'splitOffer' : 'splitAsk', parts: s.parts });
     }
   };
 
@@ -239,15 +251,24 @@ export default function ReviewAndSave() {
     }
   };
 
-  const split = async (parts: string[]) => {
-    if (!noteId) return;
-    await saveEdits(noteId, {
-      title: title.trim(),
-      body,
-      isFavorite: favorite,
-    });
-    setSplit(noteId, parts, 'ai');
-    router.replace({ pathname: '/split', params: { noteId } });
+  /** Open the split review: the AI's pieces if it found some, else one piece per sentence (merge from there). */
+  const split = async (parts?: string[]) => {
+    if (!hasText(body) || saving) return;
+    let id = noteId ?? createdId.current;
+    if (id) await saveEdits(id, { title: title.trim(), body, isFavorite: favorite });
+    else {
+      const created = await captureText(body, title.trim(), favorite);
+      createdId.current = created.id;
+      id = created.id;
+    }
+    const pieces =
+      parts && parts.length >= 2
+        ? parts
+        : suggestion && suggestion.parts.length >= 2 && suggestedFor.current === body
+          ? suggestion.parts
+          : splitSentences(body);
+    setSplit(id, pieces.length ? pieces : [body], parts ? 'ai' : 'hand');
+    router.replace({ pathname: '/split', params: { noteId: id } });
   };
 
   if (noteId && !note) {
@@ -315,7 +336,32 @@ export default function ReviewAndSave() {
           style={st.title}
         />
         <Sub size={12}>{typed || note?.source === 'text' ? 'Typed · Just now' : 'From your voice · Just now'}</Sub>
-        <NoteEditor value={body} onChangeText={setBody} favorite={favorite} onToggleFavorite={() => setFavorite((f) => !f)} />
+        {original !== null ? (
+          <Text style={st.cleaned}>
+            Tidied up by AI ·{' '}
+            <Text
+              style={st.cleanedLink}
+              onPress={() => {
+                touchedBody.current = true;
+                setBody(original);
+                setOriginal(null);
+              }}
+              accessibilityRole="button"
+            >
+              Show what I said
+            </Text>
+          </Text>
+        ) : null}
+        <NoteEditor
+          value={body}
+          onChangeText={(t) => {
+            touchedBody.current = true;
+            setBody(t);
+          }}
+          favorite={favorite}
+          onToggleFavorite={() => setFavorite((f) => !f)}
+          onSplit={() => void split()}
+        />
       </Page>
 
       {sheet.kind === 'category' ? (
@@ -354,7 +400,7 @@ export default function ReviewAndSave() {
       {sheet.kind === 'governorate' ? (
         <GovernorateSheet
           onClose={() => setSheet({ kind: 'none' })}
-          onChosen={(gov) => void applyPrayer(sheet.prayer, gov, body)}
+          onChosen={(gov) => lastAsk.current && void applyReminder(lastAsk.current.text, lastAsk.current.aiIso, gov)}
         />
       ) : null}
 
@@ -390,5 +436,7 @@ const useSt = makeStyles((colors) => ({
     color: colors.text,
     padding: 0,
   },
+  cleaned: { fontFamily: fonts.regular, fontSize: 12, color: colors.secondary, marginTop: 4 },
+  cleanedLink: { fontFamily: fonts.medium, color: colors.accent },
   error: { fontFamily: fonts.medium, fontSize: 12, color: colors.danger },
 }));

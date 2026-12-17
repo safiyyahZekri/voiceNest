@@ -242,8 +242,8 @@ export function Label({ children }: { children: ReactNode }) {
 }
 
 /* ---------- Note editor card ---------- */
-// Two icons in the card's top-right corner: checklist, and favourite (star; hidden when no
-// onToggleFavorite is passed). Checklists are plain text (CLAUDE.md): a line starting "☐ " is an open
+// Icons in the card's top-right corner: split (scissors; only when onSplit is passed), checklist, and
+// favourite (star; hidden when no onToggleFavorite is passed). Checklists are plain text (CLAUDE.md): a line starting "☐ " is an open
 // item, "☑ " a done one. While the keyboard is closed and the note has items, lines show as tappable
 // checkboxes; tapping anywhere else opens the keyboard on that line. Enter on an item starts the next
 // item; Enter on an empty item ends the list.
@@ -269,11 +269,14 @@ export function NoteEditor({
   onChangeText,
   favorite = false,
   onToggleFavorite,
+  onSplit,
 }: {
   value: string;
   onChangeText: (t: string) => void;
   favorite?: boolean;
   onToggleFavorite?: () => void;
+  /** Shows a scissors icon: split this text into several notes. */
+  onSplit?: () => void;
 }) {
   const s = useS();
   const colors = useTheme();
@@ -366,6 +369,11 @@ export function NoteEditor({
   return (
     <View style={s.editor}>
       <View style={s.editorIcons}>
+        {onSplit ? (
+          <Pressable accessibilityLabel="Split into several notes" onPress={onSplit} hitSlop={8} style={s.editorIcon}>
+            <Feather name="scissors" size={20} color={colors.primary} />
+          </Pressable>
+        ) : null}
         <Pressable accessibilityLabel="Add checklist item" onPress={addItem} hitSlop={8} style={s.editorIcon}>
           <Feather name="check-square" size={20} color={colors.primary} />
         </Pressable>

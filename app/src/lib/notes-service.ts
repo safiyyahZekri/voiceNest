@@ -87,6 +87,8 @@ export type Suggestion = {
   newCategory: string | null;
   /** The note mixes topics: its text cut into one piece per topic (Figma 03d), else []. */
   parts: string[];
+  /** The same text with transcription mistakes and filler removed (never translated or summarized). */
+  cleanedText: string;
 };
 
 /** Ask the AI about any text (a note, or one piece of a split). Never throws; falls back to Unsorted. */
@@ -105,6 +107,7 @@ export async function suggestText(text: string): Promise<Suggestion> {
     keywords: res.keywords,
     newCategory: categoryId === UNSORTED_ID ? (res.newCategory ?? null) : null,
     parts: res.parts ?? [],
+    cleanedText: res.cleanedText || text,
   };
 }
 
@@ -186,6 +189,14 @@ export async function moveNotes(ids: ID[], categoryId: ID): Promise<void> {
 // "new note" said out loud between topics. Arabic: نوت جديدة / نوت جديده / نوتة جديدة / ملاحظة جديدة.
 const SPLIT_WORD = /(?:^|[\s،,.!?؟:;-]+)(?:new note|ne[wx]t note|نوت(?:ه|ة)? جديد(?:ه|ة)|ملاحظ(?:ه|ة) جديد(?:ه|ة))(?=$|[\s،,.!?؟:;-])[\s،,.!?؟:;-]*/gi;
 
+/** The text cut into sentences (at . ! ? ؟ … or a new line), for splitting by hand. */
+export function splitSentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?؟…])\s+|\n+/)
+    .map((p) => p.trim())
+    .filter((p) => p.replace(/[\s.،,]/g, '').length > 0);
+}
+
 /** The text cut at every spoken "new note". [] when the keyword isn't there (or leaves fewer than 2 pieces). */
 export function splitByKeyword(text: string): string[] {
   const parts = text.split(SPLIT_WORD).map((p) => p.trim()).filter((p) => p.replace(/[\s.،,]/g, '').length > 0);
@@ -193,11 +204,11 @@ export function splitByKeyword(text: string): string[] {
 }
 
 // Routes pass ids, not text: the pieces wait here between the review screen and /split.
-const splits = new Map<ID, { parts: string[]; by: 'keyword' | 'ai' }>();
-export const setSplit = (noteId: ID, parts: string[], by: 'keyword' | 'ai') => splits.set(noteId, { parts, by });
+const splits = new Map<ID, { parts: string[]; by: 'keyword' | 'ai' | 'hand' }>();
+export const setSplit = (noteId: ID, parts: string[], by: 'keyword' | 'ai' | 'hand') => splits.set(noteId, { parts, by });
 export const getSplit = (noteId: ID) => splits.get(noteId) ?? null;
 
-export type SplitItem = { title: string; body: string; categoryId: ID; reminderAt: string | null };
+export type SplitItem = { title: string; body: string; categoryId: ID; reminderAt: string | null; alarm?: boolean };
 
 /**
  * Figma 03f "Save N notes": the first piece stays in the recorded note (same id), the others become new
@@ -211,7 +222,13 @@ export async function saveSplit(noteId: ID, items: SplitItem[]): Promise<ID[]> {
       i === 0
         ? noteId
         : (await db.saveNote({ source: 'voice', status: 'ready', body: item.body, isFavorite: original.isFavorite })).id;
-    await organize(id, { categoryId: item.categoryId, title: item.title, body: item.body, reminderAt: item.reminderAt });
+    await organize(id, {
+      categoryId: item.categoryId,
+      title: item.title,
+      body: item.body,
+      reminderAt: item.reminderAt,
+      alarm: item.alarm ?? false,
+    });
     ids.push(id);
   }
   splits.delete(noteId);

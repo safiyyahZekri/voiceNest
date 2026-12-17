@@ -1,5 +1,7 @@
 // Pieces shared by the "Review and save" screen (Figma 03c), the split review (03f) and Edit note (07b):
-// - SaveStrip (03c): category row (chip + tag, Change, Re-suggest) and reminder row (bell, time, switch).
+// - SaveStrip (03c): category row (chip + tag opens the category sheet; Re-suggest) and reminder row
+//   (bell, time, switch).
+// - detectReminder(): the reminder a text asks for. A prayer ("before Maghrib by 5 min") wins over the AI's time.
 // - ReminderSheet (03c5 / 03c8 / 04d): presets, "After Maghrib" when the note says so, Pick a time,
 //   "Ring as an alarm" (off and explained when the time is more than 24 h away), "Add to calendar".
 // - CategorySheet (03c6 / 03c7 / 07c): all categories, the AI's new-category idea, "+ New category".
@@ -14,9 +16,17 @@ import { TimePicker, reminderLabel } from '@/components/time-picker';
 import { alarmPossible } from '@/lib/alarm';
 import { addCategory } from '@/lib/db';
 import { moveNotes } from '@/lib/notes-service';
-import { governorate, prayerPhrase, type PrayerReminder } from '@/lib/prayer-times';
+import {
+  detectPrayer,
+  governorate,
+  mentionOffset,
+  nextPrayerReminder,
+  prayerPhrase,
+  type PrayerMention,
+  type PrayerReminder,
+} from '@/lib/prayer-times';
 import { findUnsortedMatches } from '@/lib/semantic-search';
-import { useSettings } from '@/lib/settings';
+import { getSettings, useSettings } from '@/lib/settings';
 import type { Category, ID, Note } from '@/lib/types';
 import { fonts, lh, makeStyles, useTheme } from '@/theme';
 import { CalendarSheet } from './settings-sheets';
@@ -68,6 +78,26 @@ export function reminderTitle(draft: ReminderDraft, detected: Detected | null): 
   return reminderLabel(draft.at);
 }
 
+/**
+ * The reminder a text asks for. A prayer mention wins over the AI's time (the AI can't know prayer times).
+ * needsGovernorate: the note names a prayer but the user hasn't picked a governorate yet (show 04e first).
+ */
+export async function detectReminder(
+  text: string,
+  aiIso: string | null,
+  govId = getSettings().governorate,
+): Promise<{ detected: Detected | null; needsGovernorate: PrayerMention | null }> {
+  const mention = detectPrayer(text);
+  if (mention) {
+    if (!govId) return { detected: null, needsGovernorate: mention };
+    const offset = mentionOffset(mention, getSettings().prayerOffset);
+    const p = await nextPrayerReminder(mention.prayer, govId, offset);
+    return { detected: p ? { date: p.remindAt, prayer: p, offset } : null, needsGovernorate: null };
+  }
+  const d = futureDate(aiIso);
+  return { detected: d ? { date: d, prayer: null, offset: 0 } : null, needsGovernorate: null };
+}
+
 /** "5:32 PM · Maghrib is at 5:17 PM in Alexandria". */
 export function prayerLine(d: Detected, govId: string | null): string {
   if (!d.prayer) return '';
@@ -114,11 +144,9 @@ export function SaveStrip({
         </Pressable>
         <View style={{ flex: 1 }} />
         {updating ? <ActivityIndicator size="small" color={colors.secondary} /> : null}
-        <Pressable onPress={onChangeCategory} hitSlop={8}>
-          <Text style={st.link}>Change</Text>
-        </Pressable>
         {onResuggest && !updating ? (
-          <Pressable onPress={onResuggest} hitSlop={8} accessibilityLabel="Suggest the category again">
+          <Pressable onPress={onResuggest} hitSlop={8} style={st.resuggest} accessibilityLabel="Suggest the category again">
+            <Feather name="refresh-cw" size={13} color={colors.accent} />
             <Text style={st.link}>Re-suggest</Text>
           </Pressable>
         ) : null}
@@ -158,6 +186,7 @@ export function ReminderSheet({
   onClose: () => void;
 }) {
   const st = useSt();
+  const colors = useTheme();
   const settings = useSettings();
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [key, setKey] = useState<TimeKey>(() => {
@@ -190,7 +219,7 @@ export function ReminderSheet({
       ? [
           {
             key: 'detected' as const,
-            label: detected.prayer ? `After ${detected.prayer.prayer}` : 'Detected',
+            label: detected.prayer ? `${detected.offset < 0 ? 'Before' : 'After'} ${detected.prayer.prayer}` : 'Detected',
           },
         ]
       : []),
@@ -210,16 +239,29 @@ export function ReminderSheet({
             <Pill key={p.key} text={p.label} selected={key === p.key} onPress={() => setKey(p.key)} />
           ))}
         </View>
-        <View style={st.timeBox}>
-          <Text style={st.timeText}>{when ? reminderTitle(next, detected) : 'Choose a day and time below'}</Text>
+        {/* Tapping the time opens the picker on that time (so a preset can be nudged). */}
+        <Pressable
+          onPress={() => {
+            if (key === 'pick') return;
+            if (when) setPicked(when);
+            setKey('pick');
+          }}
+          style={st.timeBox}
+          accessibilityRole="button"
+          accessibilityLabel="Change the time"
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={[st.timeText, { flex: 1 }]}>{when ? reminderTitle(next, detected) : 'Choose a day and time below'}</Text>
+            {key === 'pick' ? null : <Feather name="edit-2" size={14} color={colors.secondary} />}
+          </View>
           {key === 'detected' && detected?.prayer ? (
             <Text style={st.timeSub}>{prayerLine(detected, settings.governorate)}</Text>
           ) : null}
-        </View>
+        </Pressable>
         {key === 'pick' ? <TimePicker initial={picked} onChange={setPicked} /> : null}
         {key === 'detected' ? (
           <Text style={st.note}>
-            {detected?.prayer ? `Detected from your note: “after ${detected.prayer.prayer}”` : 'Detected from your note'}
+            {detected?.prayer ? `Detected from your note: “${detected.offset < 0 ? 'before' : 'after'} ${detected.prayer.prayer}”` : 'Detected from your note'}
           </Text>
         ) : null}
         <SettingsGroup>
@@ -487,7 +529,7 @@ const useSt = makeStyles((colors) => ({
     borderRadius: 8,
     paddingHorizontal: 10,
     height: 32,
-    maxWidth: 210,
+    flexShrink: 1,
   },
   chipText: {
     fontFamily: fonts.medium,
@@ -497,6 +539,7 @@ const useSt = makeStyles((colors) => ({
   },
   chipTag: { fontFamily: fonts.regular, fontSize: 11, color: colors.secondary },
   link: { fontFamily: fonts.medium, fontSize: 12, color: colors.accent },
+  resuggest: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
   remText: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },
   remSub: {
     fontFamily: fonts.regular,

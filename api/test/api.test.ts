@@ -11,7 +11,7 @@ import { sanitize } from '../lib/categorization/categorizer';
 import { buildMessages } from '../lib/categorization/prompt';
 import { ProviderError } from '../lib/errors';
 import { postHandler, withKeys, type Res } from '../lib/http';
-import { transcribe, transcriberChain } from '../lib/transcription';
+import { tidyTranscript, transcribe, transcriberChain } from '../lib/transcription';
 import type { TranscriptionService } from '../lib/transcription/service';
 import { parseCategorize, parseTranscribe } from '../lib/validate';
 import categorizeHandler from '../api/v1/categorize';
@@ -228,4 +228,9 @@ test('withKeys does not switch keys on other errors, and throws the last error w
   );
   delete process.env.TEST_KEYS3;
   await assert.rejects(withKeys('TEST_KEYS3', async () => 'x'), (e: any) => e.code === 'server_misconfigured');
+});
+
+test('tidyTranscript removes sound markers', () => {
+  assert.equal(tidyTranscript('مع التيم و<hesitation> عايزة بعد المغرب [noise] .'), 'مع التيم و عايزة بعد المغرب.');
+  assert.equal(tidyTranscript('plain text'), 'plain text');
 });

@@ -1,4 +1,5 @@
-// Transcribe logic: m4a → mp3 → primary provider, falling back to the other one.
+// Transcribe logic: m4a → mp3 → primary provider, falling back to the other one. The text is tidied:
+// markers like "<hesitation>" / "[noise]" that some models add are removed.
 import { m4aToMp3 } from '../audio';
 import { ProviderError } from '../errors';
 import type { TranscribeRequest, TranscribeResponse } from '../types';
@@ -31,7 +32,7 @@ export async function transcribe(
   let lastError: unknown;
   for (const provider of chain) {
     try {
-      const text = await provider.transcribe(mp3, req.language);
+      const text = tidyTranscript(await provider.transcribe(mp3, req.language));
       return { text, provider: provider.name };
     } catch (e) {
       lastError = e;
@@ -40,4 +41,13 @@ export async function transcribe(
     }
   }
   throw lastError;
+}
+
+/** Removes sound markers ("<hesitation>", "<noise>", "[laughter]") and the extra spaces they leave. */
+export function tidyTranscript(text: string): string {
+  return text
+    .replace(/<[^<>\n]{1,30}>|\[[^\[\]\n]{1,30}\]/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,،؟?!])/g, '$1')
+    .trim();
 }
