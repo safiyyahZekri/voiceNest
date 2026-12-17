@@ -53,7 +53,7 @@ npm run smoke -- http://localhost:3000 clips/ar.m4a clips/en.m4a clips/mixed.m4a
 ```
 To point a phone at your laptop's local server, use your laptop's LAN IP in `app/.env.local` (e.g. `http://192.168.1.20:3000`), not `localhost`.
 
-**Deploy (Vercel):** import the GitHub repo in Vercel, set **Root Directory = `api`**, add `COHERE_API_KEY` and `GROQ_API_KEY` under Environment Variables, deploy. Optional variables are listed in `api/.env.example` (`TRANSCRIBER=cohere|groq` picks the primary speech-to-text provider, and the other one is the fallback).
+**Deploy (Vercel):** import the GitHub repo in Vercel, set **Root Directory = `api`**, add `COHERE_API_KEY` and `GROQ_API_KEY` under Environment Variables, deploy. For reminders in the iPhone web app also add `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` (console.upstash.com → QStash) and `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (`npx web-push generate-vapid-keys`; the public one also goes in `app/src/lib/config.ts`). Optional variables are listed in `api/.env.example` (`TRANSCRIBER=cohere|groq` picks the primary speech-to-text provider, and the other one is the fallback).
 
 Backend layout:
 ```

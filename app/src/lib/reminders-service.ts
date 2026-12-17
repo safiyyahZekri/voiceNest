@@ -9,13 +9,18 @@
 // bundled by the expo-notifications plugin in app.json, so only in the APK) and "Phone's default" keeps
 // the original "reminders" channel. Each reminder is scheduled on the channel of the sound chosen then.
 // Timing: reminders use Android's alarm-clock delivery (exact, never deferred for battery; USE_EXACT_ALARM in app.json).
+// Web (iPhone home-screen app): Safari can't schedule a notification on the phone, so scheduleReminder hands it
+// to the server (api.scheduleWebReminder → QStash → Web Push at its time) and keeps the server's id ("rem_…").
+// No Snooze / Done buttons there (web notifications on iPhone have no buttons); tapping opens the note.
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { useEffect, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
+import { cancelWebReminder, scheduleWebReminder } from './api';
 import { getNote, updateNote } from './db';
 import { getSettings, useSettings } from './settings';
 import type { Note } from './types';
+import { getWebPushSubscription, onWebNotificationTap, registerServiceWorker } from './web-push';
 
 const CHANNEL_ID = 'reminders'; // the phone's default sound
 const CHIME_CHANNEL_ID = 'reminders-chime';
@@ -23,7 +28,10 @@ const CHIME = 'notification_sound.wav'; // file name as bundled by the plugin (r
 const CATEGORY_ID = 'reminder'; // the Snooze / Done buttons
 const SNOOZE = 'snooze';
 const DONE = 'done';
-const supported = Platform.OS !== 'web';
+const supported = Platform.OS !== 'web'; // expo-notifications (Android / iOS apps)
+const web = Platform.OS === 'web';
+
+if (web) void registerServiceWorker(); // early, so it's ready by the first reminder
 
 // Show reminders even while the app is open (runs once, when this module is first imported).
 if (supported) {
@@ -85,9 +93,11 @@ function titleFor(note: Note): string {
  * (time already passed, permission denied, unsupported platform). Never throws.
  */
 export async function scheduleReminder(note: Note): Promise<string | null> {
-  if (!supported || !note.reminderAt) return null;
+  if (!note.reminderAt) return null;
   const when = new Date(note.reminderAt);
   if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now() + 5000) return null;
+  if (web) return scheduleOnServer(note, when);
+  if (!supported) return null;
   try {
     await ensureChannel();
     if (!(await ensurePermission())) return null;
@@ -117,6 +127,24 @@ function schedule(note: Note, when: Date) {
       delivery: 'alarmClock',
     },
   });
+}
+
+/** Web: the server sends it by Web Push at `when`. null if notifications are off / offline (tried again later). */
+async function scheduleOnServer(note: Note, when: Date): Promise<string | null> {
+  try {
+    const subscription = await getWebPushSubscription();
+    if (!subscription) return null;
+    const { id } = await scheduleWebReminder({
+      subscription,
+      at: when.toISOString(),
+      title: titleFor(note),
+      body: note.body.trim().slice(0, 120),
+      noteId: note.id,
+    });
+    return id;
+  } catch {
+    return null;
+  }
 }
 
 // ---- snooze (and the "snoozed until" toast on Home) ----
@@ -156,6 +184,11 @@ async function snooze(noteId: string) {
 }
 
 export async function cancelReminder(notificationId: string): Promise<void> {
+  if (web) {
+    // Offline: the server can't be told, so a removed reminder may still arrive (it opens the note).
+    if (notificationId.startsWith('rem_')) await cancelWebReminder(notificationId).catch(() => {});
+    return;
+  }
   if (!supported) return;
   try {
     await Notifications.cancelScheduledNotificationAsync(notificationId);
@@ -170,6 +203,12 @@ export async function cancelReminder(notificationId: string): Promise<void> {
  * _layout.tsx, which is shared: ask the group.
  */
 export function useReminderTaps(enabled: boolean) {
+  // Web: a reminder tapped while the app is open (a closed app is opened at /note/<id> by public/sw.js).
+  useEffect(() => {
+    if (!web || !enabled) return;
+    return onWebNotificationTap((id) => router.push({ pathname: '/note/[id]', params: { id } }));
+  }, [enabled]);
+
   useEffect(() => {
     if (!supported || !enabled) return;
     const open = (response: Notifications.NotificationResponse | null) => {

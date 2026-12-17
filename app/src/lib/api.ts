@@ -8,10 +8,13 @@ import {
   UNSORTED_NAME,
   type ApiErrorBody,
   type CategorizeRequest,
+  type CancelReminderRequest,
   type CategorizeResponse,
   type EmbedKind,
   type EmbedRequest,
   type EmbedResponse,
+  type ScheduleReminderRequest,
+  type ScheduleReminderResponse,
   type SpeechLanguage,
   type TranscribeRequest,
   type TranscribeResponse,
@@ -103,6 +106,18 @@ export async function embedTexts(texts: string[], kind: EmbedKind): Promise<Embe
     return { vectors: texts.map(fakeVector), model: FAKE_EMBED_MODEL };
   }
   return post<EmbedRequest, EmbedResponse>('/api/v1/embed', { texts, kind }, 25000);
+}
+
+/** Web app only: the server sends this reminder by Web Push at req.at. Returns its id (to cancel). */
+export async function scheduleWebReminder(req: ScheduleReminderRequest): Promise<ScheduleReminderResponse> {
+  if (USE_FAKE_API) return { id: `rem_${'0'.repeat(32)}` };
+  return post<ScheduleReminderRequest, ScheduleReminderResponse>('/api/v1/reminders', req, 15000);
+}
+
+/** Web app only: cancels a reminder from scheduleWebReminder (fine if it already fired). */
+export async function cancelWebReminder(id: string): Promise<void> {
+  if (USE_FAKE_API) return;
+  await post<CancelReminderRequest, unknown>('/api/v1/reminders/cancel', { id }, 15000);
 }
 
 // ---- helpers ----

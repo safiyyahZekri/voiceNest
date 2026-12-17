@@ -16,7 +16,7 @@
 //   editTourDone); Settings › Help › "Show the tours again" clears both.
 import { Feather } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { BackHandler, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { BackHandler, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { fonts, lh, makeStyles, useTheme } from '@/theme';
 import type { IconName } from './ui';
@@ -307,13 +307,18 @@ export function editTour(reminderSheet: { open: () => void; close: () => void })
       body: 'Said a time, like “بكرة الساعة 6”? The reminder is already set. Use the switch to turn it off, or tap the row to change the time.',
       more: 'Prayer times work too: say “بعد المغرب” (after Maghrib) and the reminder is set for Maghrib time in your governorate.',
     },
-    {
-      target: 'reminder.options',
-      title: 'Alarm or calendar',
-      body: 'Must not miss it? Turn on Ring as an alarm: your Clock app rings, even on silent (up to 24 hours ahead). Add to calendar also puts it in your phone’s calendar.',
-      onEnter: reminderSheet.open,
-      onLeave: reminderSheet.close,
-    },
+    // Web app: the sheet has no alarm / calendar options, so this step is left out there.
+    ...(Platform.OS === 'web'
+      ? []
+      : [
+          {
+            target: 'reminder.options',
+            title: 'Alarm or calendar',
+            body: 'Must not miss it? Turn on Ring as an alarm: your Clock app rings, even on silent (up to 24 hours ahead). Add to calendar also puts it in your phone’s calendar.',
+            onEnter: reminderSheet.open,
+            onLeave: reminderSheet.close,
+          },
+        ]),
     {
       title: 'Make VoiceNest yours',
       body: 'More options are in Settings. Tap the nest on Home, then Settings.',

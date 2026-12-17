@@ -6,6 +6,7 @@
 //   with no AI time, lib/time-detect reads clock times and delays itself.
 // - ReminderSheet (03c5 / 03c8 / 04d): presets, "After Maghrib" when the note says so, Pick a time,
 //   "Ring as an alarm" (off and explained when the time is more than 24 h away), "Add to calendar".
+//   Web app: no alarm / calendar rows; Done asks for notification permission (from the tap, as iOS requires).
 // - CategorySheet (03c6 / 03c7 / 07c): all categories, the AI's new-category idea, "+ New category".
 // - MoveMatchesSheet (06d): after creating a category, offers to move matching Unsorted notes into it.
 // - AddNoteSheet (06b / 06c): "Add a note" from a category page or Favourites: Record or Write, landing there.
@@ -32,6 +33,7 @@ import { findUnsortedMatches } from '@/lib/semantic-search';
 import { detectTime, hasClockTime } from '@/lib/time-detect';
 import { getSettings, useSettings } from '@/lib/settings';
 import type { Category, ID, Note } from '@/lib/types';
+import { askForWebNotifications } from '@/lib/web-push';
 import { fonts, lh, makeStyles, useTheme } from '@/theme';
 import { CalendarSheet } from './settings-sheets';
 import { tourTarget } from './tour';
@@ -331,30 +333,33 @@ export function ReminderSheet({
               : 'Detected from your note'}
           </Text>
         ) : null}
-        <View {...tourTarget('reminder.options')}>
-          <SettingsGroup>
-            {Platform.OS === 'android' ? (
+        {/* Web: no alarm (Android only) or calendar (no web support), so no group at all. */}
+        {Platform.OS !== 'web' ? (
+          <View {...tourTarget('reminder.options')}>
+            <SettingsGroup>
+              {Platform.OS === 'android' ? (
+                <SettingsRow
+                  label="Ring as an alarm"
+                  hint={alarmHint(when)}
+                  right={
+                    <Toggle
+                      value={alarm && canAlarm}
+                      onChange={(v) => canAlarm && setAlarm(v)}
+                      label="Ring as an alarm"
+                      disabled={!canAlarm}
+                    />
+                  }
+                />
+              ) : null}
               <SettingsRow
-                label="Ring as an alarm"
-                hint={alarmHint(when)}
-                right={
-                  <Toggle
-                    value={alarm && canAlarm}
-                    onChange={(v) => canAlarm && setAlarm(v)}
-                    label="Ring as an alarm"
-                    disabled={!canAlarm}
-                  />
-                }
+                label="Add to calendar"
+                value={settings.calendar?.title ?? 'Off'}
+                onPress={() => setCalendarOpen(true)}
+                last
               />
-            ) : null}
-            <SettingsRow
-              label="Add to calendar"
-              value={settings.calendar?.title ?? 'Off'}
-              onPress={() => setCalendarOpen(true)}
-              last
-            />
-          </SettingsGroup>
-        </View>
+            </SettingsGroup>
+          </View>
+        ) : null}
       </ScrollView>
       <View style={st.buttons}>
         {draft.at ? (
@@ -364,7 +369,11 @@ export function ReminderSheet({
         ) : null}
         <PrimaryButton
           label="Done"
-          onPress={() => (when && when.getTime() > Date.now() ? onDone(next) : onClose())}
+          onPress={() => {
+            if (!(when && when.getTime() > Date.now())) return onClose();
+            askForWebNotifications(); // web: must run inside this tap (iOS rule); no-op on Android
+            onDone(next);
+          }}
           style={{ flex: 1 }}
         />
       </View>

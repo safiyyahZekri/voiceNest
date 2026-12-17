@@ -11,6 +11,9 @@
 // - Round 3: organize() also hands "Ring as an alarm" to the Clock app and keeps the phone-calendar event
 //   in step (Settings › Add to calendar). Splitting one recording into several notes: splitByKeyword()
 //   ("new note" / "نوت جديدة"), the AI's `parts`, a short-lived split cache, and saveSplit().
+// - Web app: a reminder set offline (or before notifications were allowed) is handed to the server by
+//   processQueue() once it can be (reminders there are sent by the server, see reminders-service).
+import { Platform } from 'react-native';
 import { ApiError, categorizeNote, embedTexts, transcribeAudio } from './api';
 import { alarmPossible, setPhoneAlarm } from './alarm';
 import { deleteAudio } from './audio-files';
@@ -364,8 +367,23 @@ export async function processQueue(): Promise<void> {
       }
     }
     await backfillEmbeddings();
+    if (Platform.OS === 'web') await scheduleMissedWebReminders();
   } finally {
     running = false;
+  }
+}
+
+/** Web: upcoming reminders the server doesn't have yet (no id) are scheduled now. Never throws. */
+async function scheduleMissedWebReminders(): Promise<void> {
+  try {
+    for (const n of await db.getUpcomingReminders()) {
+      if (n.reminderNotificationId) continue;
+      const id = await scheduleReminder(n);
+      if (!id) return; // offline or notifications off: the rest would fail the same way
+      await db.updateNote(n.id, { reminderNotificationId: id });
+    }
+  } catch {
+    // try again next time
   }
 }
 

@@ -11,3 +11,7 @@ export const MAX_RECORDING_SECONDS = 60;
 
 /** Default speech language until we add a setting. 'ar' also covers mixed Arabic/English. */
 export const DEFAULT_SPEECH_LANGUAGE = 'ar' as const;
+
+/** Web Push (iPhone web app reminders): the server's PUBLIC VAPID key. Public by design (browsers need it to
+ *  subscribe); the private half lives only in the server's env. Change both together. */
+export const VAPID_PUBLIC_KEY = 'BNQcX164U3ynl6RiZsK_wV7CJnG99z9BYV_6HY9uWBwqB6m3brH4v3pkPHqFVHHA8jrzJdee7Bay2756NCAyMow';

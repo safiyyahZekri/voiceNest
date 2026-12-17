@@ -101,5 +101,11 @@ export type EmbedResponse = {
   model: string; // stored with each note's vector; a different model = the note is embedded again
 };
 
+/** Web app reminders (POST /api/v1/reminders): Web Push, held by the server's scheduler until `at`. */
+export type PushSubscriptionJSON = { endpoint: string; keys: { p256dh: string; auth: string } };
+export type ScheduleReminderRequest = { subscription: PushSubscriptionJSON; at: string; title: string; body: string; noteId: string };
+export type ScheduleReminderResponse = { id: string }; // "rem_…": stored as the note's reminderNotificationId
+export type CancelReminderRequest = { id: string };
+
 /** The one error shape every endpoint returns. */
 export type ApiErrorBody = { error: { code: string; message: string } };

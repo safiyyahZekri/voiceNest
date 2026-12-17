@@ -8,10 +8,12 @@
 // microphone and continue") or turns on typing-only mode. The choice is saved with finishOnboarding() so
 // this screen never comes back.
 // ?review=1 (Settings › What leaves your phone): the same list, read-only, with a Done button.
+// Web app (iPhone home screen): no calendar there, and reminders DO wait online (Upstash, then Apple's push
+// service; see lib/reminders-service), so the calendar line becomes a reminders line and the last line says so.
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Checkbox, H1, NestLogo, PrimaryButton, type IconName } from '@/components/ui';
 import { finishOnboarding } from '@/lib/onboarding';
@@ -28,12 +30,23 @@ const points: { icon: IconName; text: string; optional?: string }[] = [
     text: 'Your governorate (not your exact location) is sent to AlAdhan to get prayer times.',
     optional: 'Only if you use prayer-time reminders',
   },
-  {
-    icon: 'calendar',
-    text: 'Reminders you choose are added to your own calendar, like Google Calendar.',
-    optional: 'Only if you turn it on in Settings',
-  },
-  { icon: 'smartphone', text: 'Your notes are stored only on your phone. Nothing else is kept online.' },
+  ...(Platform.OS === 'web'
+    ? [
+        {
+          icon: 'bell' as const,
+          text: 'A reminder’s title, the start of its note and its time wait with Upstash until it’s due, then go through Apple to show the notification. They’re deleted within 3 days after.',
+          optional: 'Only if you set reminders',
+        },
+        { icon: 'smartphone' as const, text: 'Your notes are stored only on your phone. Only the reminders you set wait online until they’re sent.' },
+      ]
+    : [
+        {
+          icon: 'calendar' as const,
+          text: 'Reminders you choose are added to your own calendar, like Google Calendar.',
+          optional: 'Only if you turn it on in Settings',
+        },
+        { icon: 'smartphone' as const, text: 'Your notes are stored only on your phone. Nothing else is kept online.' },
+      ]),
 ];
 
 export default function Welcome() {
