@@ -58,8 +58,16 @@ const NAMES: [Prayer, RegExp][] = [
 const AFTER = /\b(after)\b|بعد/gi;
 const BEFORE = /\b(before)\b|قبل/gi;
 
-/** What the note said about a prayer. minutes = said in the note (else null: use Settings' offset). */
-export type PrayerMention = { prayer: Prayer; before: boolean; minutes: number | null };
+/**
+ * What the note said about a prayer. minutes = said in the note (else null: use Settings' offset).
+ * bare = just the prayer's name ("remind me to pray Asr"): remind AT the prayer time.
+ * day = 0 today, 1 tomorrow (بكرة), 2 the day after (بعد بكرة). A prayer that has already started on that
+ * day gives no reminder: we never move it to another day on our own.
+ */
+export type PrayerMention = { prayer: Prayer; before: boolean; minutes: number | null; bare: boolean; day: number };
+
+const DAY_AFTER = /\bday after tomorrow\b|بعد بكر[ةه]/i;
+const TOMORROW = /\btomorrow\b|بكر[ةه]/i;
 
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const toLatin = (t: string) => t.replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)));
@@ -82,7 +90,9 @@ function minutesIn(t: string): number | null {
 
 /** The prayer a reminder hangs on ("after Maghrib", "قبل العشا بربع ساعة"), or null. The last mention wins. */
 export function detectPrayer(text: string): PrayerMention | null {
-  let best: (PrayerMention & { at: number }) | null = null;
+  let best: (PrayerMention & { at: number }) | null = null; // with "after" / "before"
+  let bare: (PrayerMention & { at: number }) | null = null; // just the name
+  const day = DAY_AFTER.test(text) ? 2 : TOMORROW.test(text) ? 1 : 0;
   for (const [prayer, re] of NAMES) {
     re.lastIndex = 0;
     for (let m = re.exec(text); m; m = re.exec(text)) {
@@ -96,16 +106,28 @@ export function detectPrayer(text: string): PrayerMention | null {
       };
       const a = last(AFTER);
       const b = last(BEFORE);
-      if (a < 0 && b < 0) continue;
+      if (a < 0 && b < 0) {
+        if (!bare || m.index > bare.at) bare = { prayer, before: false, minutes: 0, bare: true, day, at: m.index };
+        continue;
+      }
       const before = b > a;
       // Minutes are said around the phrase: "5 min after Maghrib" or "بعد المغرب بخمس دقايق".
       const end = m.index + m[0].length;
       const tail = text.slice(end, end + 22).split(/\b(?:after|before)\b|بعد|قبل/i)[0];
-      const minutes = minutesIn(tail) ?? minutesIn(lead.slice(Math.max(a, b) - 18 < 0 ? 0 : Math.max(a, b) - 18));
-      if (!best || m.index > best.at) best = { prayer, before, minutes, at: m.index };
+      const k = Math.max(a, b); // where "after" / "before" starts in `lead`
+      const minutes =
+        minutesIn(tail) ??
+        minutesIn(
+          lead
+            .slice(Math.max(0, k - 18), k)
+            .split(/[،,.؟?!]/)
+            .pop() ?? '',
+        );
+      if (!best || m.index > best.at) best = { prayer, before, minutes, bare: false, day, at: m.index };
     }
   }
-  return best ? { prayer: best.prayer, before: best.before, minutes: best.minutes } : null;
+  const pick = best ?? bare;
+  return pick ? { prayer: pick.prayer, before: pick.before, minutes: pick.minutes, bare: pick.bare, day: pick.day } : null;
 }
 
 /** Signed minutes from the prayer: negative = before. Uses the note's own minutes, else Settings' offset. */
@@ -208,19 +230,23 @@ function at(day: Date, hhmm: string): Date {
 export type PrayerReminder = { prayer: Prayer; prayerAt: Date; remindAt: Date };
 
 /**
- * The next time to remind "offset minutes after <prayer>" (negative offset = before): today if that is
- * still ahead, else tomorrow. Null if the governorate is unknown.
+ * When to remind "offset minutes after <prayer>" (negative offset = before) on the given day (0 = today,
+ * 1 = tomorrow). Null when that moment has already passed (never moved to another day on our own), or the
+ * governorate is unknown.
  */
-export async function nextPrayerReminder(prayer: Prayer, govId: string | null, offsetMin: number, now = new Date()): Promise<PrayerReminder | null> {
+export async function nextPrayerReminder(
+  prayer: Prayer,
+  govId: string | null,
+  offsetMin: number,
+  addDays = 0,
+  now = new Date(),
+): Promise<PrayerReminder | null> {
   const g = governorate(govId);
   if (!g) return null;
-  for (let add = 0; add < 2; add++) {
-    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + add);
-    const prayerAt = at(day, (await timesFor(day, g))[prayer]);
-    const remindAt = new Date(prayerAt.getTime() + offsetMin * 60000);
-    if (remindAt.getTime() > now.getTime() + 60000) return { prayer, prayerAt, remindAt };
-  }
-  return null;
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + addDays);
+  const prayerAt = at(day, (await timesFor(day, g))[prayer]);
+  const remindAt = new Date(prayerAt.getTime() + offsetMin * 60000);
+  return remindAt.getTime() > now.getTime() + 60000 ? { prayer, prayerAt, remindAt } : null;
 }
 
 export const offsetLabel = (min: number) => (min === 0 ? 'At prayer time' : `${min} min after`);

@@ -88,10 +88,13 @@ export async function detectReminder(
   govId = getSettings().governorate,
 ): Promise<{ detected: Detected | null; needsGovernorate: PrayerMention | null }> {
   const mention = detectPrayer(text);
-  if (mention) {
+  // Just a prayer's name next to a clock time ("بكرة العصر الساعة ٤"): the clock time wins.
+  const clockTime = /الساع[ةه]|\d{1,2}\s*(:|am|pm|ص|م\b)|\d{1,2}\s*o'?clock/i.test(text);
+  if (mention && !(mention.bare && clockTime && aiIso)) {
     if (!govId) return { detected: null, needsGovernorate: mention };
     const offset = mentionOffset(mention, getSettings().prayerOffset);
-    const p = await nextPrayerReminder(mention.prayer, govId, offset);
+    const p = await nextPrayerReminder(mention.prayer, govId, offset, mention.day);
+    // Already passed on that day → no reminder (not tomorrow, unless the note said tomorrow).
     return { detected: p ? { date: p.remindAt, prayer: p, offset } : null, needsGovernorate: null };
   }
   const d = futureDate(aiIso);
@@ -261,7 +264,9 @@ export function ReminderSheet({
         {key === 'pick' ? <TimePicker initial={picked} onChange={setPicked} /> : null}
         {key === 'detected' ? (
           <Text style={st.note}>
-            {detected?.prayer ? `Detected from your note: “${detected.offset < 0 ? 'before' : 'after'} ${detected.prayer.prayer}”` : 'Detected from your note'}
+            {detected?.prayer
+              ? `Detected from your note: “${detected.offset < 0 ? 'before' : 'after'} ${detected.prayer.prayer}”`
+              : 'Detected from your note'}
           </Text>
         ) : null}
         <SettingsGroup>

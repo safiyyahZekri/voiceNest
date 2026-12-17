@@ -93,7 +93,8 @@ export default function ReviewAndSave() {
   const createdId = useRef<ID | null>(null);
   const touchedBody = useRef(false); // the user typed in the editor: don't swap in the AI's cleaned text
   const lastAsk = useRef<{ text: string; aiIso: string | null } | null>(null); // waiting for a governorate
-  const [original, setOriginal] = useState<string | null>(null); // raw transcript, when the AI tidied it
+  // When the AI tidied a recording's transcript: both versions, and which one is showing. Gone once the user edits the text.
+  const [tidy, setTidy] = useState<{ raw: string; clean: string; showingRaw: boolean } | null>(null);
   const filled = useRef(false);
 
   /** A time found in the note: use it unless the user already set the reminder themselves. */
@@ -143,10 +144,10 @@ export default function ReviewAndSave() {
     if (!touchedTitle.current && s.title) setTitle((t) => t || s.title);
 
     // A recording's raw transcript ("<hesitation>", misheard words): show the AI's cleaned-up version
-    // instead, until the user edits it themselves. "Show original" puts the raw text back.
+    // instead, until the user edits it themselves. A link swaps between the two versions.
     let finalText = text;
     if (!typed && !touchedBody.current && s.cleanedText.trim() && s.cleanedText !== text) {
-      setOriginal(text);
+      setTidy({ raw: text, clean: s.cleanedText, showingRaw: false });
       setBody(s.cleanedText);
       suggestedFor.current = s.cleanedText; // already asked about this text
       finalText = s.cleanedText;
@@ -336,19 +337,19 @@ export default function ReviewAndSave() {
           style={st.title}
         />
         <Sub size={12}>{typed || note?.source === 'text' ? 'Typed · Just now' : 'From your voice · Just now'}</Sub>
-        {original !== null ? (
+        {tidy ? (
           <Text style={st.cleaned}>
-            Tidied up by AI ·{' '}
+            {tidy.showingRaw ? 'Showing what you said · ' : 'Tidied up by AI · '}
             <Text
               style={st.cleanedLink}
               onPress={() => {
-                touchedBody.current = true;
-                setBody(original);
-                setOriginal(null);
+                touchedBody.current = true; // the user chose a version: the AI won't swap it again
+                setBody(tidy.showingRaw ? tidy.clean : tidy.raw);
+                setTidy({ ...tidy, showingRaw: !tidy.showingRaw });
               }}
               accessibilityRole="button"
             >
-              Show what I said
+              {tidy.showingRaw ? 'Show tidied version' : 'Show what I said'}
             </Text>
           </Text>
         ) : null}
@@ -356,6 +357,7 @@ export default function ReviewAndSave() {
           value={body}
           onChangeText={(t) => {
             touchedBody.current = true;
+            setTidy(null); // the user's own edits: no version to swap back to
             setBody(t);
           }}
           favorite={favorite}

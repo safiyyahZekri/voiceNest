@@ -105,7 +105,6 @@ export function TopBar({ title, back }: { title: string; back?: Href }) {
         <Feather name="chevron-left" size={22} color={colors.text} />
       </Pressable>
       <Text style={s.topTitle}>{title}</Text>
-      <Text style={s.brandSmall}>voiceNest</Text>
     </View>
   );
 }
@@ -156,7 +155,11 @@ export function SearchBar({
       {leadEl}
       {lead === 'logo' ? (
         <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)} statusBarTranslucent>
-          <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} onPress={() => setMenu(false)} accessibilityLabel="Close menu" />
+          <Pressable
+            style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]}
+            onPress={() => setMenu(false)}
+            accessibilityLabel="Close menu"
+          />
           <View style={[s.menu, { top: insets.top + 80 }]}>
             {(
               [
@@ -215,7 +218,17 @@ export function OutlineButton({ label, onPress }: { label: string; onPress: () =
   );
 }
 
-export function IconSquare({ icon, onPress, label, size = 22 }: { icon: IconName; onPress: () => void; label: string; size?: number }) {
+export function IconSquare({
+  icon,
+  onPress,
+  label,
+  size = 22,
+}: {
+  icon: IconName;
+  onPress: () => void;
+  label: string;
+  size?: number;
+}) {
   const s = useS();
   const colors = useTheme();
   return (
@@ -232,9 +245,7 @@ export function H1({ children, center }: { children: ReactNode; center?: boolean
 }
 export function Sub({ children, center, size = 14 }: { children: ReactNode; center?: boolean; size?: number }) {
   const s = useS();
-  return (
-    <Text style={[s.sub, { fontSize: size, lineHeight: lh(size) }, center && { textAlign: 'center' }]}>{children}</Text>
-  );
+  return <Text style={[s.sub, { fontSize: size, lineHeight: lh(size) }, center && { textAlign: 'center' }]}>{children}</Text>;
 }
 export function Label({ children }: { children: ReactNode }) {
   const s = useS();
@@ -254,8 +265,7 @@ const isItem = (line: string) => line.startsWith(OPEN) || line.startsWith(DONE);
 /** If `next` is `prev` with one "\n" typed in, where? (Prefers the cursor; -1 if it wasn't an Enter.) */
 function newlineAt(prev: string, next: string, cursor: number): number {
   if (next.length !== prev.length + 1) return -1;
-  const fits = (i: number) =>
-    next[i] === '\n' && next.slice(0, i) === prev.slice(0, i) && next.slice(i + 1) === prev.slice(i);
+  const fits = (i: number) => next[i] === '\n' && next.slice(0, i) === prev.slice(0, i) && next.slice(i + 1) === prev.slice(i);
   if (fits(cursor)) return cursor;
   let i = 0;
   while (i < prev.length && next[i] === prev[i]) i++;
@@ -497,9 +507,7 @@ export function CategoryChoice({
               </View>
             ) : null}
             <View style={{ flex: 1 }} />
-            <View style={[s.radio, on && { borderColor: colors.primary }]}>
-              {on ? <View style={s.radioDot} /> : null}
-            </View>
+            <View style={[s.radio, on && { borderColor: colors.primary }]}>{on ? <View style={s.radioDot} /> : null}</View>
           </Pressable>
         );
       })}
@@ -760,7 +768,6 @@ const useS = makeStyles((colors) => ({
     justifyContent: 'center',
   },
   topTitle: { marginLeft: 16, flex: 1, fontFamily: fonts.medium, fontSize: 15, lineHeight: lh(15), color: colors.text },
-  brandSmall: { fontFamily: fonts.medium, fontSize: 12, color: colors.secondary, marginRight: 24 },
 
   searchRow: { height: 100, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.page, gap: 12 },
   logoBtn: {
@@ -773,7 +780,14 @@ const useS = makeStyles((colors) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  addBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  addBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   search: {
     flex: 1,
     height: 48,
@@ -787,9 +801,23 @@ const useS = makeStyles((colors) => ({
   searchText: { fontFamily: fonts.regular, fontSize: 14, color: colors.secondary },
   searchInput: { flex: 1, fontFamily: fonts.regular, fontSize: 14, color: colors.text, paddingVertical: 0 },
 
-  primary: { height: 52, borderRadius: 8, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', flex: 1 },
+  primary: {
+    height: 52,
+    borderRadius: 8,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
+  },
   primaryText: { fontFamily: fonts.medium, fontSize: 15, color: colors.inverse },
-  outline: { height: 52, borderRadius: 8, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  outline: {
+    height: 52,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   outlineText: { fontFamily: fonts.medium, fontSize: 14, color: colors.secondary },
   iconSquare: {
     width: 56,
@@ -804,8 +832,14 @@ const useS = makeStyles((colors) => ({
 
   h1: { fontFamily: fonts.medium, fontSize: 27, lineHeight: lh(27), color: colors.text },
   sub: { fontFamily: fonts.regular, color: colors.secondary, marginTop: 4 },
-  label: { fontFamily: fonts.semibold, fontSize: 10, letterSpacing: 0.4, color: colors.secondary, marginTop: 16, marginBottom: 6 },
-
+  label: {
+    fontFamily: fonts.semibold,
+    fontSize: 10,
+    letterSpacing: 0.4,
+    color: colors.secondary,
+    marginTop: 16,
+    marginBottom: 6,
+  },
 
   editor: {
     flex: 1,
@@ -921,7 +955,14 @@ const useS = makeStyles((colors) => ({
   toastAction: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4, paddingHorizontal: 4 },
   toastActionText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.background },
   toastProgress: { height: 3, backgroundColor: colors.accent },
-  sheet: { backgroundColor: colors.background, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 24, paddingBottom: 36, gap: 12 },
+  sheet: {
+    backgroundColor: colors.background,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 24,
+    paddingBottom: 36,
+    gap: 12,
+  },
   sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border, marginBottom: 4 },
   sheetTitle: { fontFamily: fonts.medium, fontSize: 19, color: colors.text },
 }));
