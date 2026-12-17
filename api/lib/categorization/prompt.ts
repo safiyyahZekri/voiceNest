@@ -36,8 +36,9 @@ The current local time on the user's phone is ${req.now}.
 - Only if the note asks for or clearly implies a specific time to be reminded or to do something, return that moment as ISO 8601 with the SAME UTC offset as the current time (e.g. "2026-11-28T10:00:00+02:00"). Otherwise null.
 - Egyptian Arabic time words: النهارده = today, بكرة/بكره = tomorrow, بعد بكرة = the day after tomorrow, الصبح = morning, الضهر = noon (~12:00), العصر = afternoon (~16:00), المغرب = sunset (~17:30), بالليل = evening/night (~20:00), كمان ساعة = in one hour, كمان ربع ساعة = in 15 minutes, الساعة ١٠ = at 10. Day names: السبت الحد/الأحد الاتنين التلات الأربع الخميس الجمعة.
 - Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) are normal digits.
-- A clock hour with no am/pm: choose the next upcoming occurrence that makes sense for daily life (prefer 08:00–22:00; "الساعة ٣" usually means 15:00). A day without a time means 09:00 that day.
-- Never return a time in the past.
+- A clock hour with no am/pm and no day word: the next time that hour comes TODAY (e.g. at 18:21, "الساعة ٧" = 19:00 today). With a later day (بكرة …): 7–11 = morning, 12 = noon, 1–6 = afternoon ("بكرة الساعة ٣" = 15:00). A day without a time means 09:00 that day.
+- النهارده / النهاردة / today means TODAY's date, never another day.
+- Never return a time in the past, and never move a time that has already passed today to tomorrow unless the note says tomorrow: return null instead.
 
 ## cleanedText
 IMPORTANT: cleanedText is the user's OWN note, in the SAME language(s) and roughly the SAME length. It is NOT a summary and NOT a translation. An Arabic note stays Arabic; a mixed note stays mixed.

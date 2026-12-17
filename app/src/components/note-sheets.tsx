@@ -104,8 +104,11 @@ export async function detectReminder(
     // Already passed on that day → no reminder (not tomorrow, unless the note said tomorrow).
     return { detected: p ? { date: p.remindAt, prayer: p, offset } : null, needsGovernorate: null };
   }
-  // The AI's time; if it gave none (offline, rate limited, or missed it), the app's own reading of the text.
-  const d = futureDate(aiIso) ?? detectTime(text);
+  // A clock time written out plainly ("الساعة ٧ النهاردة", "at 7 pm"): the app's own reading, which follows the
+  // rules exactly (the AI sometimes moves "today at 7" to tomorrow morning). Otherwise the AI's time, and if
+  // it gave none (offline, rate limited, or it missed it), the app's reading of delays like "كمان ساعتين".
+  const own = detectTime(text);
+  const d = own && hasClockTime(text) ? own : (futureDate(aiIso) ?? own);
   return { detected: d ? { date: d, prayer: null, offset: 0 } : null, needsGovernorate: null };
 }
 
