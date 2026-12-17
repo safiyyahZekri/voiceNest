@@ -2,7 +2,8 @@
 // - SaveStrip (03c): category row (chip + tag opens the category sheet; Re-suggest), the AI's new-category idea
 //   when it chose Unsorted ("+ New: Gym", 03c10 / 03c11; also NewCategoryIdea + makeIdeaCategory for split
 //   pieces) and the reminder row (bell, time, switch).
-// - detectReminder(): the reminder a text asks for. A prayer ("before Maghrib by 5 min") wins over the AI's time.
+// - detectReminder(): the reminder a text asks for. A prayer ("before Maghrib by 5 min") wins over the AI's time;
+//   with no AI time, lib/time-detect reads clock times and delays itself.
 // - ReminderSheet (03c5 / 03c8 / 04d): presets, "After Maghrib" when the note says so, Pick a time,
 //   "Ring as an alarm" (off and explained when the time is more than 24 h away), "Add to calendar".
 // - CategorySheet (03c6 / 03c7 / 07c): all categories, the AI's new-category idea, "+ New category".
@@ -27,6 +28,7 @@ import {
   type PrayerReminder,
 } from '@/lib/prayer-times';
 import { findUnsortedMatches } from '@/lib/semantic-search';
+import { detectTime, hasClockTime } from '@/lib/time-detect';
 import { getSettings, useSettings } from '@/lib/settings';
 import type { Category, ID, Note } from '@/lib/types';
 import { fonts, lh, makeStyles, useTheme } from '@/theme';
@@ -90,15 +92,20 @@ export async function detectReminder(
 ): Promise<{ detected: Detected | null; needsGovernorate: PrayerMention | null }> {
   const mention = detectPrayer(text);
   // Just a prayer's name next to a clock time ("بكرة العصر الساعة ٤"): the clock time wins.
-  const clockTime = /الساع[ةه]|\d{1,2}\s*(:|am|pm|ص|م\b)|\d{1,2}\s*o'?clock/i.test(text);
-  if (mention && !(mention.bare && clockTime && aiIso)) {
-    if (!govId) return { detected: null, needsGovernorate: mention };
+  if (mention && !(mention.bare && hasClockTime(text))) {
     const offset = mentionOffset(mention, getSettings().prayerOffset);
+    if (!govId) {
+      // Only ask for the governorate when the prayer can still be ahead (Cairo's times, with half an hour to
+      // spare for the rest of Egypt). Already passed → no reminder, and no question.
+      const probe = await nextPrayerReminder(mention.prayer, 'cairo', offset, mention.day, new Date(Date.now() - 30 * 60000));
+      return { detected: null, needsGovernorate: probe ? mention : null };
+    }
     const p = await nextPrayerReminder(mention.prayer, govId, offset, mention.day);
     // Already passed on that day → no reminder (not tomorrow, unless the note said tomorrow).
     return { detected: p ? { date: p.remindAt, prayer: p, offset } : null, needsGovernorate: null };
   }
-  const d = futureDate(aiIso);
+  // The AI's time; if it gave none (offline, rate limited, or missed it), the app's own reading of the text.
+  const d = futureDate(aiIso) ?? detectTime(text);
   return { detected: d ? { date: d, prayer: null, offset: 0 } : null, needsGovernorate: null };
 }
 
@@ -237,7 +244,7 @@ export function ReminderSheet({
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [key, setKey] = useState<TimeKey>(() => {
     if (draft.fromNote && detected) return 'detected';
-    if (!draft.at) return detected ? 'detected' : 'morning';
+    if (!draft.at) return detected ? 'detected' : 'pick';
     return 'pick';
   });
   const [picked, setPicked] = useState<Date | undefined>(draft.at ?? undefined);

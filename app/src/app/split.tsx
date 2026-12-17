@@ -7,6 +7,7 @@
 // - "Merge with the note above" joins a piece back into the one before it.
 // - "Split" on a card shows its sentences with "Split here" marks between them, so the user decides where.
 // "Save N notes" keeps the first piece in the original note and creates the others (saveSplit), then goes Home.
+// Leaving before saving asks "Save these notes?" (Save / Keep editing / Discard, components/leave-guard).
 import { Feather } from '@expo/vector-icons';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -22,11 +23,12 @@ import {
   type Detected,
   type ReminderDraft,
 } from '@/components/note-sheets';
+import { useLeaveGuard } from '@/components/leave-guard';
 import { GovernorateSheet } from '@/components/settings-sheets';
 import { NoteEditor, OutlineButton, Page, PrimaryButton, Sub, TopBar } from '@/components/ui';
 import { alarmPossible, asksForAlarm } from '@/lib/alarm';
 import { useCategories } from '@/lib/hooks';
-import { getSplit, saveSplit, splitSentences, suggestText, type Suggestion } from '@/lib/notes-service';
+import { discard, getSplit, saveSplit, splitSentences, suggestText, type Suggestion } from '@/lib/notes-service';
 import { UNSORTED_ID, type Category, type ID } from '@/lib/types';
 import { fonts, lh, makeStyles, useTheme } from '@/theme';
 
@@ -124,8 +126,6 @@ export default function SplitReview() {
     pieces.forEach(ask);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!split) return <Redirect href={{ pathname: '/new-note', params: { noteId } }} />;
-
   const merge = (i: number) => {
     const above = pieces[i - 1];
     const merged = makePiece(`${above.body}\n${pieces[i].body}`, {
@@ -174,11 +174,28 @@ export default function SplitReview() {
           alarm: p.draft.alarm,
         })),
       );
+      guard.allowLeave();
       router.dismissAll();
     } finally {
       setSaving(false);
     }
   };
+
+  // Leaving before saving asks first (same dialog as 03c9); Discard deletes the recording / note.
+  const guard = useLeaveGuard({
+    dirty: !!split,
+    title: n === 1 ? 'Save this note?' : `Save these ${n} notes?`,
+    sub: "You haven't saved them yet. If you leave, they're gone.",
+    saveLabel: n === 1 ? 'Save note' : `Save ${n} notes`,
+    discardLabel: n === 1 ? 'Discard note' : 'Discard notes',
+    onSave: async () => {
+      await save(); // leaves the screen itself when it worked
+      return false;
+    },
+    onDiscard: () => discard(noteId),
+  });
+
+  if (!split) return <Redirect href={{ pathname: '/new-note', params: { noteId } }} />;
 
   const openCat = pieces.find((p) => p.key === picking);
   const openRem = pieces.find((p) => p.key === reminderFor);
@@ -334,6 +351,7 @@ export default function SplitReview() {
           );
         })}
       </Page>
+      {guard.element}
 
       {openCat ? (
         <CategorySheet

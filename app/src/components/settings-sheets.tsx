@@ -108,14 +108,13 @@ export function CalendarSheet({ onClose, firstTime }: { onClose: () => void; fir
       if (!ok) return setState('denied');
       const list = await getWritableCalendars();
       if (!alive) return;
-      setCalendars(list);
-      if (!calendar && list[0]) setPicked(list[0].id);
+      setCalendars(list); // stays on "Off" until the user picks a calendar
       setState('ready');
     })();
     return () => {
       alive = false;
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   const label = (c: WritableCalendar) => `${c.account} · ${c.title}`;
   const save = async () => {
@@ -133,7 +132,11 @@ export function CalendarSheet({ onClose, firstTime }: { onClose: () => void; fir
   }
   if (state === 'denied') {
     return (
-      <Sheet title="Calendar access is off" sub="VoiceNest needs calendar access to add your reminders to it. You can turn it on in your phone’s settings." onClose={onClose}>
+      <Sheet
+        title="Calendar access is off"
+        sub="VoiceNest needs calendar access to add your reminders to it. You can turn it on in your phone’s settings."
+        onClose={onClose}
+      >
         <View style={{ flexDirection: 'row' }}>
           <PrimaryButton label="Open Settings" onPress={() => Linking.openSettings()} />
         </View>
@@ -150,10 +153,7 @@ export function CalendarSheet({ onClose, firstTime }: { onClose: () => void; fir
     >
       <ScrollView style={{ maxHeight: 320 }}>
         <RadioList
-          options={[
-            ...(firstTime ? [] : [{ id: 'off', label: 'Off' }]),
-            ...calendars.map((c) => ({ id: c.id, label: c.title, hint: c.account })),
-          ]}
+          options={[{ id: 'off', label: 'Off' }, ...calendars.map((c) => ({ id: c.id, label: c.title, hint: c.account }))]}
           selected={picked}
           onSelect={setPicked}
         />
@@ -172,7 +172,17 @@ export function CalendarSheet({ onClose, firstTime }: { onClose: () => void; fir
   );
 }
 
-function SplitOptions({ keyword, ai, setKeyword, setAi }: { keyword: boolean; ai: boolean; setKeyword: (v: boolean) => void; setAi: (v: boolean) => void }) {
+function SplitOptions({
+  keyword,
+  ai,
+  setKeyword,
+  setAi,
+}: {
+  keyword: boolean;
+  ai: boolean;
+  setKeyword: (v: boolean) => void;
+  setAi: (v: boolean) => void;
+}) {
   const st = useSt();
   return (
     <View style={{ gap: 14 }}>
@@ -216,7 +226,10 @@ export function SplitDialog({ onDone }: { onDone: (choice: { keyword: boolean; a
   const [keyword, setKeyword] = useState(true);
   const [ai, setAi] = useState(true);
   return (
-    <Dialog title="How should we split recordings?" sub="Sometimes one recording holds a few different things. Pick one, both, or neither.">
+    <Dialog
+      title="How should we split recordings?"
+      sub="Sometimes one recording holds a few different things. Pick one, both, or neither."
+    >
       <SplitOptions keyword={keyword} ai={ai} setKeyword={setKeyword} setAi={setAi} />
       <Text style={st.note}>Change this anytime in Settings › Split recordings.</Text>
       <View style={{ flexDirection: 'row' }}>

@@ -97,17 +97,20 @@ export default function Categories() {
         scroll
         actions={
           sel.active ? (
-            <Pressable
-              onPress={remove}
-              disabled={sel.count === 0}
-              style={({ pressed }) => [st.delete, (sel.count === 0 || pressed) && { opacity: sel.count === 0 ? 0.4 : 0.85 }]}
-              accessibilityRole="button"
-            >
-              <Feather name="trash-2" size={18} color={colors.inverse} />
-              <Text style={st.deleteText}>
-                {sel.count === 0 ? 'Delete' : `Delete ${sel.count} ${sel.count === 1 ? 'category' : 'categories'}`}
-              </Text>
-            </Pressable>
+            // In a row: the actions area is a column, where flex: 1 would squash the button to nothing.
+            <View style={{ flexDirection: 'row' }}>
+              <Pressable
+                onPress={remove}
+                disabled={sel.count === 0}
+                style={({ pressed }) => [st.delete, (sel.count === 0 || pressed) && { opacity: sel.count === 0 ? 0.4 : 0.85 }]}
+                accessibilityRole="button"
+              >
+                <Feather name="trash-2" size={18} color={colors.inverse} />
+                <Text style={st.deleteText}>
+                  {sel.count === 0 ? 'Delete' : `Delete ${sel.count} ${sel.count === 1 ? 'category' : 'categories'}`}
+                </Text>
+              </Pressable>
+            </View>
           ) : (
             <View style={{ flexDirection: 'row' }}>
               <PrimaryButton icon="plus" label="New note" onPress={() => setAddingNote(true)} />
