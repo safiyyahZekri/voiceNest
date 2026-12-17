@@ -2,7 +2,8 @@
 // keyword ("new note" / "نوت جديدة"), by the AI's topics (03d), or by hand (the scissors on Review and save).
 // The pieces wait in notes-service (getSplit), because routes pass ids, not text.
 // Each piece is a card: title, text, its own category chip and reminder chip (add / change / remove, with
-// prayer times: "before Maghrib by 5 min"), all asked from the AI per piece.
+// prayer times: "before Maghrib by 5 min"), all asked from the AI per piece; a piece the AI left in Unsorted
+// shows its new-category idea ("+ New: Gym", 03c10).
 // - "Merge with the note above" joins a piece back into the one before it.
 // - "Split" on a card shows its sentences with "Split here" marks between them, so the user decides where.
 // "Save N notes" keeps the first piece in the original note and creates the others (saveSplit), then goes Home.
@@ -12,6 +13,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import {
   CategorySheet,
+  NewCategoryIdea,
+  makeIdeaCategory,
   MoveMatchesSheet,
   ReminderSheet,
   detectReminder,
@@ -103,7 +106,13 @@ export default function SplitReview() {
         list.map((x) =>
           x.key !== piece.key || x.body !== piece.body
             ? x
-            : { ...x, suggestion: s, loading: false, categoryId: x.touched ? x.categoryId : s.categoryId, title: x.title || s.title },
+            : {
+                ...x,
+                suggestion: s,
+                loading: false,
+                categoryId: x.touched ? x.categoryId : s.categoryId,
+                title: x.title || s.title,
+              },
         ),
       );
       void remind(piece, s.reminderAt);
@@ -304,6 +313,20 @@ export default function SplitReview() {
                         ) : null}
                       </Pressable>
                     </View>
+                    {!p.loading &&
+                    p.categoryId === UNSORTED_ID &&
+                    p.suggestion?.newCategory &&
+                    !all.some((c) => c.name.toLowerCase() === p.suggestion!.newCategory!.toLowerCase()) ? (
+                      <NewCategoryIdea
+                        name={p.suggestion.newCategory}
+                        onCreate={async () => {
+                          const c = await makeIdeaCategory(p.suggestion!.newCategory!);
+                          if (!c) return;
+                          patch(p.key, { categoryId: c.id, touched: true });
+                          setMoving(c);
+                        }}
+                      />
+                    ) : null}
                   </>
                 )}
               </View>
@@ -316,7 +339,9 @@ export default function SplitReview() {
         <CategorySheet
           categories={all}
           selected={openCat.categoryId}
-          suggested={openCat.suggestion && openCat.suggestion.categoryId !== UNSORTED_ID ? openCat.suggestion.categoryId : undefined}
+          suggested={
+            openCat.suggestion && openCat.suggestion.categoryId !== UNSORTED_ID ? openCat.suggestion.categoryId : undefined
+          }
           newCategory={openCat.suggestion?.newCategory}
           onSelect={(id) => {
             patch(openCat.key, { categoryId: id, touched: true });
@@ -351,13 +376,29 @@ export default function SplitReview() {
 }
 
 const useSt = makeStyles((colors) => ({
-  card: { marginTop: 14, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, gap: 8 },
+  card: {
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    gap: 8,
+  },
   cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   count: { fontFamily: fonts.medium, fontSize: 11, color: colors.secondary, letterSpacing: 0.5 },
   splitBtn: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   title: { fontFamily: fonts.medium, fontSize: 19, lineHeight: lh(19), color: colors.text, padding: 0 },
   row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.chip, borderRadius: 8, paddingHorizontal: 10, height: 32 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.chip,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    height: 32,
+  },
   chipText: { fontFamily: fonts.medium, fontSize: 13, color: colors.accent, maxWidth: 150 },
   rem: {
     flexDirection: 'row',

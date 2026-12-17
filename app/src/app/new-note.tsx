@@ -9,7 +9,7 @@
 // after the text changed (03c3; the save strip hides while typing). "Re-suggest" asks again on demand (03c2).
 // From the answer: the category (unless the user picked one), the title, a reminder ("Detected"), the prayer
 // a note hangs on ("after Maghrib" → governorate sheet the first time, then the real time, 04d / 04e), whether
-// it should ring as an alarm, a new-category idea (03c7) and, for recordings, an offer to split (03d / 03e).
+// it should ring as an alarm, a new-category idea (shown on the strip as "+ New: Gym", 03c10, and in the sheet, 03c7) and, for recordings, an offer to split (03d / 03e).
 // "Save note" → organize() stores everything, schedules the reminder (and alarm / calendar), opens the category.
 // Leaving before saving asks "Save this note?" (03c9): Save, Keep editing or Discard (a recording is deleted).
 import { router, useLocalSearchParams } from 'expo-router';
@@ -22,6 +22,7 @@ import {
   SaveStrip,
   detectReminder,
   futureDate,
+  makeIdeaCategory,
   reminderTitle,
   type Detected,
   type ReminderDraft,
@@ -93,6 +94,8 @@ export default function ReviewAndSave() {
   });
   const [sheet, setSheet] = useState<SheetState>({ kind: 'none' });
   const [toast, setToast] = useState<string | null>(null);
+  const [made, setMade] = useState<string | null>(null); // "Made the category Gym" (03c11)
+  const [madeId, setMadeId] = useState<ID | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -208,9 +211,29 @@ export default function ReviewAndSave() {
   const categoryName = all.find((c) => c.id === categoryId)?.name ?? 'Unsorted';
   const tag = fixed
     ? 'This category'
-    : suggestion && suggestion.categoryId === categoryId && categoryId !== UNSORTED_ID
-      ? 'Suggested'
-      : undefined;
+    : categoryId === madeId
+      ? 'New'
+      : suggestion && suggestion.categoryId === categoryId && categoryId !== UNSORTED_ID
+        ? 'Suggested'
+        : undefined;
+  // 03c10: the AI chose Unsorted and has a name for a new category → "+ New: Gym" on the strip.
+  const idea =
+    !fixed &&
+    categoryId === UNSORTED_ID &&
+    suggestion?.newCategory &&
+    !all.some((c) => c.name.toLowerCase() === suggestion.newCategory!.toLowerCase())
+      ? suggestion.newCategory
+      : null;
+  const createIdea = async () => {
+    if (!idea) return;
+    const c = await makeIdeaCategory(idea);
+    if (!c) return;
+    touchedCategory.current = true;
+    setCategoryId(c.id);
+    setMadeId(c.id);
+    setMade(`Made the category ${c.name}`);
+    setSheet({ kind: 'move', category: c }); // 06d: offer matching Unsorted notes
+  };
   const canSave = hasText(body);
 
   const reminderSub = [
@@ -317,6 +340,8 @@ export default function ReviewAndSave() {
         actions={
           <>
             <SaveStrip
+              idea={idea}
+              onCreateIdea={() => void createIdea()}
               categoryName={categoryName}
               tag={tag}
               updating={suggesting && !fixed}
@@ -457,6 +482,7 @@ export default function ReviewAndSave() {
       ) : null}
 
       {toast ? <Toast text={toast} icon="moon" onTimeout={() => setToast(null)} bottom={250} /> : null}
+      {made ? <Toast text={made} icon="check" onTimeout={() => setMade(null)} bottom={290} /> : null}
     </View>
   );
 }

@@ -1,6 +1,7 @@
 // Pieces shared by the "Review and save" screen (Figma 03c), the split review (03f) and Edit note (07b):
-// - SaveStrip (03c): category row (chip + tag opens the category sheet; Re-suggest) and reminder row
-//   (bell, time, switch).
+// - SaveStrip (03c): category row (chip + tag opens the category sheet; Re-suggest), the AI's new-category idea
+//   when it chose Unsorted ("+ New: Gym", 03c10 / 03c11; also NewCategoryIdea + makeIdeaCategory for split
+//   pieces) and the reminder row (bell, time, switch).
 // - detectReminder(): the reminder a text asks for. A prayer ("before Maghrib by 5 min") wins over the AI's time.
 // - ReminderSheet (03c5 / 03c8 / 04d): presets, "After Maghrib" when the note says so, Pick a time,
 //   "Ring as an alarm" (off and explained when the time is more than 24 h away), "Add to calendar".
@@ -14,7 +15,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { TimePicker, reminderLabel } from '@/components/time-picker';
 import { alarmPossible } from '@/lib/alarm';
-import { addCategory } from '@/lib/db';
+import { addCategory, getCategories } from '@/lib/db';
 import { moveNotes } from '@/lib/notes-service';
 import {
   detectPrayer,
@@ -110,7 +111,41 @@ export function prayerLine(d: Detected, govId: string | null): string {
 
 // ---- save strip (03c) ----
 
+/** The AI's idea made a category, or the one already called that. null if the name is unusable. */
+export async function makeIdeaCategory(name: string): Promise<Category | null> {
+  try {
+    return await addCategory(name);
+  } catch {
+    const key = name.trim().toLowerCase();
+    return (await getCategories()).find((c) => c.name.toLowerCase() === key) ?? null;
+  }
+}
+
+/** "Nothing fits. The AI suggests a new category.  [+ New: Gym]" (03c10). */
+export function NewCategoryIdea({ name, onCreate }: { name: string; onCreate: () => void }) {
+  const st = useSt();
+  const colors = useTheme();
+  return (
+    <View style={st.ideaRow}>
+      <Text style={st.ideaHint}>Nothing fits. The AI suggests a new category.</Text>
+      <Pressable
+        onPress={onCreate}
+        style={({ pressed }) => [st.ideaBtn, pressed && { opacity: 0.7 }]}
+        accessibilityRole="button"
+        accessibilityLabel={`Create the category ${name}`}
+      >
+        <Feather name="plus" size={15} color={colors.primary} />
+        <Text style={st.ideaBtnText} numberOfLines={1}>
+          New: {name}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export function SaveStrip({
+  idea,
+  onCreateIdea,
   categoryName,
   tag,
   updating,
@@ -122,6 +157,9 @@ export function SaveStrip({
   onReminderPress,
   onToggleReminder,
 }: {
+  /** The AI's new-category name, shown only while the note is in Unsorted. */
+  idea?: string | null;
+  onCreateIdea?: () => void;
   categoryName: string;
   tag?: string;
   updating?: boolean;
@@ -154,6 +192,11 @@ export function SaveStrip({
           </Pressable>
         ) : null}
       </View>
+      {idea && onCreateIdea && !updating ? (
+        <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+          <NewCategoryIdea name={idea} onCreate={onCreateIdea} />
+        </View>
+      ) : null}
       <View style={st.stripDivider} />
       <Pressable onPress={onReminderPress} style={st.stripRow} accessibilityLabel="Reminder settings">
         <Feather name="bell" size={18} color={reminderOn ? colors.primary : colors.secondary} />
@@ -544,6 +587,23 @@ const useSt = makeStyles((colors) => ({
   },
   chipTag: { fontFamily: fonts.regular, fontSize: 11, color: colors.secondary },
   link: { fontFamily: fonts.medium, fontSize: 12, color: colors.accent },
+  ideaRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  ideaHint: { flex: 1, fontFamily: fonts.regular, fontSize: 12, lineHeight: lh(12), color: colors.secondary },
+  ideaBtn: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.primary,
+    backgroundColor: colors.halo,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+    maxWidth: 190,
+  },
+  ideaBtnText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.primary },
   resuggest: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
   remText: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },
   remSub: {
