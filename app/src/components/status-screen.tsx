@@ -1,7 +1,7 @@
 // Layout shared by 13 · Mic not allowed and 14 · Saved offline
 import { Feather } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
-import { colors, fonts, lh } from '@/theme';
+import { Text, View } from 'react-native';
+import { fonts, lh, makeStyles, useTheme } from '@/theme';
 import { Page, PrimaryButton, OutlineButton, TopBar, type IconName } from './ui';
 
 export function StatusScreen(props: {
@@ -12,6 +12,8 @@ export function StatusScreen(props: {
   primary: { label: string; onPress: () => void };
   secondary?: { label: string; onPress: () => void };
 }) {
+  const st = useSt();
+  const colors = useTheme();
   return (
     <Page
       header={<TopBar title={props.bar} back="/" />}
@@ -35,9 +37,9 @@ export function StatusScreen(props: {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 40 },
   halo: { width: 160, height: 160, borderRadius: 80, backgroundColor: colors.chip, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: fonts.medium, fontSize: 22, lineHeight: lh(22), color: colors.text, marginTop: 28, textAlign: 'center' },
   body: { fontFamily: fonts.regular, fontSize: 14, lineHeight: lh(14), color: colors.secondary, marginTop: 8, textAlign: 'center' },
-});
+}));

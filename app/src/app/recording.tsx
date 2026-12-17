@@ -9,13 +9,13 @@
 // - Append mode: transcribes right away and adds the text to the end of that note, then goes back.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { OutlineButton, Page, PrimaryButton, TopBar } from '@/components/ui';
 import { deleteAudio } from '@/lib/audio-files';
 import { MAX_RECORDING_SECONDS } from '@/lib/config';
 import { appendRecording, captureVoice } from '@/lib/notes-service';
 import { useVoiceRecorder } from '@/lib/use-voice-recorder';
-import { colors, fonts, lh } from '@/theme';
+import { fonts, lh, makeStyles, useTheme } from '@/theme';
 
 const BAR_HEIGHTS = [18, 34, 54, 74, 48, 28, 42, 20];
 const BAR_WEIGHTS = [0.6, 0.9, 1.1, 1.3, 1.0, 0.8, 1.05, 0.7]; // so the bars don't move in lockstep
@@ -23,6 +23,8 @@ const BAR_WEIGHTS = [0.6, 0.9, 1.1, 1.3, 1.0, 0.8, 1.05, 0.7]; // so the bars do
 type Phase = 'starting' | 'recording' | 'saving' | 'appendFailed';
 
 export default function Recording() {
+  const st = useSt();
+  const colors = useTheme();
   const { append } = useLocalSearchParams<{ append?: string }>();
   const mic = useVoiceRecorder();
   const [phase, setPhase] = useState<Phase>('starting');
@@ -165,7 +167,7 @@ export default function Recording() {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: fonts.medium, fontSize: 27, lineHeight: lh(27), color: colors.text, textAlign: 'center' },
   body: { fontFamily: fonts.regular, fontSize: 14, lineHeight: lh(14), color: colors.secondary, marginTop: 8, textAlign: 'center' },
@@ -196,4 +198,4 @@ const st = StyleSheet.create({
   buttons: { flexDirection: 'row', gap: 10 },
   links: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
   link: { fontFamily: fonts.regular, fontSize: 12, color: colors.secondary },
-});
+}));

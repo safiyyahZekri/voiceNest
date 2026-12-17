@@ -2,8 +2,8 @@
 // Built by hand (no extra package) so it works the same in Expo Go on Android, iOS and web.
 import { Feather } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { colors, fonts } from '@/theme';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { fonts, makeStyles, useTheme } from '@/theme';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -31,6 +31,8 @@ export function reminderLabel(d: Date) {
 }
 
 function Stepper({ value, onUp, onDown, label }: { value: string; onUp: () => void; onDown: () => void; label: string }) {
+  const st = useSt();
+  const colors = useTheme();
   return (
     <View style={st.stepper}>
       <Pressable onPress={onUp} hitSlop={6} accessibilityLabel={`${label} up`} style={st.arrow}>
@@ -45,6 +47,8 @@ function Stepper({ value, onUp, onDown, label }: { value: string; onUp: () => vo
 }
 
 export function TimePicker({ initial, onChange }: { initial?: Date; onChange: (d: Date) => void }) {
+  const st = useSt();
+  const colors = useTheme();
   const [start] = useState(() => initial ?? defaultStart()); // computed once, not on every render
 
   const [dayOffset, setDayOffset] = useState(() => {
@@ -122,7 +126,7 @@ export function TimePicker({ initial, onChange }: { initial?: Date; onChange: (d
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   box: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 12, gap: 12 },
   day: { height: 32, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: colors.border, justifyContent: 'center' },
   dayOn: { backgroundColor: colors.primary, borderColor: colors.primary },
@@ -135,4 +139,4 @@ const st = StyleSheet.create({
   ampm: { marginLeft: 16, gap: 6 },
   ampmBtn: { height: 32, width: 52, borderRadius: 16, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   warn: { fontFamily: fonts.regular, fontSize: 12, color: colors.accent, textAlign: 'center' },
-});
+}));

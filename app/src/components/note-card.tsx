@@ -3,10 +3,10 @@
 // small icons for voice notes and reminders; favourite notes get a small star next to the title. Tapping it opens /note/[id].
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useCategories } from '@/lib/hooks';
 import type { Note } from '@/lib/types';
-import { colors, fonts, lh } from '@/theme';
+import { fonts, lh, makeStyles, useTheme } from '@/theme';
 import { Tag } from './ui';
 
 const formatDate = (iso: string) =>
@@ -20,6 +20,7 @@ const hasArabic = (t: string) => /[؀-ۿ]/.test(t);
 
 /** Splits text so the search term can be bolded in accent colour (Figma 11 · Search results). */
 function Highlight({ text, term }: { text: string; term?: string }) {
+  const st = useSt();
   const rtl = hasArabic(text);
   const style = [st.body, rtl && { textAlign: 'right' as const, writingDirection: 'rtl' as const }];
   if (!term) return <Text style={style} numberOfLines={1}>{text}</Text>;
@@ -38,6 +39,8 @@ function Highlight({ text, term }: { text: string; term?: string }) {
 }
 
 export function NoteCard({ note, showCategory, term }: { note: Note; showCategory?: boolean; term?: string }) {
+  const st = useSt();
+  const colors = useTheme();
   const firstLine = note.body.split('\n')[0];
   const title = note.title || 'Untitled note'; // voice notes have no title until they're organized
   return (
@@ -62,7 +65,7 @@ export function NoteCard({ note, showCategory, term }: { note: Note; showCategor
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   card: {
     backgroundColor: colors.card,
     borderWidth: 1,
@@ -79,4 +82,4 @@ const st = StyleSheet.create({
   hit: { fontFamily: fonts.semibold, color: colors.accent },
   footer: { flexDirection: 'row', alignItems: 'center', marginTop: 14, minHeight: 24 },
   date: { fontFamily: fonts.regular, fontSize: 11, color: colors.secondary, marginRight: 30 },
-});
+}));

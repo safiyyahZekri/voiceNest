@@ -4,13 +4,15 @@
 // Starring/unstarring happens in the note editor (/note/[id]). Tapping a note → /note/[id]; "New note" → /recording.
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { NoteCard } from '@/components/note-card';
 import { H1, Page, PrimaryButton, SearchBar, Sub } from '@/components/ui';
 import { useFavorites } from '@/lib/hooks';
-import { colors, fonts } from '@/theme';
+import { fonts, makeStyles, useTheme } from '@/theme';
 
 export default function FavoritesScreen() {
+  const st = useSt();
+  const colors = useTheme();
   const { data: notes } = useFavorites(); // newest first, refreshes on every db change
   const list = notes ?? [];
 
@@ -56,11 +58,11 @@ export default function FavoritesScreen() {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   crumb: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 30 },
   crumbText: { fontFamily: fonts.regular, fontSize: 12, color: colors.secondary },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
   empty: { fontFamily: fonts.regular, fontSize: 14, color: colors.secondary, textAlign: 'center', marginTop: 40 },
   pending: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 4, marginLeft: 2 },
   pendingText: { fontFamily: fonts.regular, fontSize: 11, color: colors.secondary },
-});
+}));

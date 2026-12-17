@@ -9,13 +9,13 @@
 //     Offline: a quiet line "Search by meaning needs internet"; word search keeps working.
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { H1, Page, SearchBar, Sub, Tag } from '@/components/ui';
 import { useCategories, useSearch } from '@/lib/hooks';
 import { normalize } from '@/lib/normalize';
 import { searchAll } from '@/lib/semantic-search';
 import type { Note } from '@/lib/types';
-import { colors, fonts, lh } from '@/theme';
+import { fonts, lh, makeStyles } from '@/theme';
 
 const hasArabic = (t: string) => /[؀-ۿ]/.test(t);
 
@@ -59,6 +59,7 @@ function findRanges(text: string, term: string): [number, number][] {
 }
 
 function Highlight({ text, term, style, lines = 1 }: { text: string; term: string; style: object; lines?: number }) {
+  const st = useSt();
   const ranges = findRanges(text, term);
   const rtl = hasArabic(text);
   const base = [style, rtl && { textAlign: 'right' as const, writingDirection: 'rtl' as const }];
@@ -89,6 +90,7 @@ function formatDate(iso: string) {
 
 /** term = '' means no highlight (used for "Related by meaning": those notes may share no words with the query). */
 function ResultCard({ note, term, category }: { note: Note; term: string; category: string }) {
+  const st = useSt();
   const title = note.title.trim() || 'Untitled note';
   return (
     <Pressable
@@ -111,6 +113,7 @@ function ResultCard({ note, term, category }: { note: Note; term: string; catego
 type Related = { term: string; notes: Note[]; offline: boolean };
 
 export default function Search() {
+  const st = useSt();
   const [q, setQ] = useState('');
   const [term, setTerm] = useState('');
   useEffect(() => {
@@ -173,7 +176,7 @@ export default function Search() {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   card: {
     backgroundColor: colors.card,
     borderWidth: 1,
@@ -192,4 +195,4 @@ const st = StyleSheet.create({
   section: { fontFamily: fonts.semibold, fontSize: 13, color: colors.secondary, marginTop: 14, marginBottom: 10 },
   quiet: { fontFamily: fonts.regular, fontSize: 12, color: colors.secondary, marginTop: 14, textAlign: 'center' },
   empty: { fontFamily: fonts.regular, color: colors.secondary, marginTop: 30, textAlign: 'center' },
-});
+}));

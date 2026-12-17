@@ -6,13 +6,13 @@
 // notification, and opens the category. A note that was already organized skips the AI.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { TimePicker, reminderLabel } from '@/components/time-picker';
 import { CategoryChoice, Checkbox, H1, Label, Page, Pill, PrimaryButton, Sub, TopBar } from '@/components/ui';
 import { useCategories, useNote } from '@/lib/hooks';
 import { organize, suggest, type Suggestion } from '@/lib/notes-service';
 import { UNSORTED_ID, type ID } from '@/lib/types';
-import { colors, fonts } from '@/theme';
+import { fonts, makeStyles } from '@/theme';
 
 type TimeKey = 'prefill' | 'tonight' | 'morning' | 'week' | 'pick';
 type Prefill = { date: Date; from: 'ai' | 'saved' };
@@ -58,6 +58,7 @@ function fallbackTitle(body: string) {
 }
 
 export default function Organize() {
+  const st = useSt();
   const { noteId } = useLocalSearchParams<{ noteId?: string }>();
   const id = noteId ?? '';
   const { data: note, loading } = useNote(id);
@@ -253,7 +254,7 @@ export default function Organize() {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   more: { fontFamily: fonts.medium, fontSize: 12, color: colors.accent, marginTop: 8, alignSelf: 'flex-end' },
   pills: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   timeBox: {
@@ -269,4 +270,4 @@ const st = StyleSheet.create({
   },
   timeText: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },
   error: { fontFamily: fonts.medium, fontSize: 12, color: '#B3261E', marginTop: 8 },
-});
+}));

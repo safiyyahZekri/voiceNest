@@ -1,28 +1,51 @@
-// Shared building blocks that match the Figma components.
-// NoteEditor (Person C): plain-text note editor with checklist + favourite icons and tappable ☐/☑ lines.
+// Shared building blocks that match the Figma components. Colours come from the current theme (useTheme).
+// - Page / TopBar / SearchBar: the 100 / main / 100 layout. SearchBar's nest logo opens the nest menu
+//   (Figma 01c: Your categories, Settings).
+// - Buttons, headings, Pill, Checkbox, Toggle, CategoryChoice / RadioList, SettingsRow.
+// - Sheet (bottom sheet) and Dialog (centred card): both close with Android's back button.
+// - Toast: a bar at the bottom; with `seconds` it shows a shrinking progress line and calls onTimeout.
+// - NoteEditor: plain-text note editor with checklist + favourite icons and tappable ☐/☑ lines.
+// - NestLogo: nest.png tinted with the theme's logo colour.
 import { Feather, FontAwesome } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
+  Animated,
+  Easing,
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  Switch,
   View,
   type TextInputInstance,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, fonts, lh, space } from '@/theme';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { fonts, lh, makeStyles, space, useTheme } from '@/theme';
 
 export type IconName = ComponentProps<typeof Feather>['name'];
 export const nest = require('../../assets/images/nest.png');
 
 const go = (to?: Href) => (to ? router.push(to) : router.back());
+
+/** The nest logo, tinted for the current theme (light themes: text colour, dark themes: primary). */
+export function NestLogo({ width = 32 }: { width?: number }) {
+  const colors = useTheme();
+  return (
+    <Image
+      source={nest}
+      style={{ width, height: Math.round(width * 0.62), tintColor: colors.logo }}
+      resizeMode="contain"
+      accessibilityIgnoresInvertColors
+    />
+  );
+}
 
 /* ---------- Page shell: Navigation (100) / Main / Actions (100) ---------- */
 export function Page({
@@ -36,6 +59,7 @@ export function Page({
   actions?: ReactNode;
   scroll?: boolean;
 }) {
+  const s = useS();
   const Body = scroll ? ScrollView : View;
   const typing = useKeyboardVisible();
   return (
@@ -73,6 +97,8 @@ export function useKeyboardVisible() {
 
 /* ---------- Header with round back button, title, and "voiceNest" ---------- */
 export function TopBar({ title, back }: { title: string; back?: Href }) {
+  const s = useS();
+  const colors = useTheme();
   return (
     <View style={s.topBar}>
       <Pressable accessibilityLabel="Back" onPress={() => go(back)} style={s.backBtn} hitSlop={8}>
@@ -96,10 +122,23 @@ export function SearchBar({
   onChangeText?: (t: string) => void;
   autoFocus?: boolean;
 }) {
+  const s = useS();
+  const colors = useTheme();
+  const insets = useSafeAreaInsets();
+  const [menu, setMenu] = useState(false);
+  const open = (to: Href) => {
+    setMenu(false);
+    router.push(to);
+  };
   const leadEl =
     lead === 'logo' ? (
-      <Pressable accessibilityLabel="Your categories" onPress={() => go('/categories')} style={s.logoBtn}>
-        <Image source={nest} style={{ width: 32, height: 20 }} resizeMode="contain" />
+      <Pressable
+        accessibilityLabel="Open your nest"
+        accessibilityHint="Your categories and Settings"
+        onPress={() => setMenu(true)}
+        style={({ pressed }) => [s.logoBtn, (pressed || menu) && { backgroundColor: colors.muted }]}
+      >
+        <NestLogo />
       </Pressable>
     ) : lead === 'add' ? (
       <Pressable accessibilityLabel="New voice note" onPress={() => go('/recording')} style={s.addBtn}>
@@ -115,6 +154,28 @@ export function SearchBar({
   return (
     <View style={s.searchRow}>
       {leadEl}
+      {lead === 'logo' ? (
+        <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)} statusBarTranslucent>
+          <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} onPress={() => setMenu(false)} accessibilityLabel="Close menu" />
+          <View style={[s.menu, { top: insets.top + 80 }]}>
+            {(
+              [
+                { label: 'Your categories', icon: 'folder', to: '/categories' },
+                { label: 'Settings', icon: 'settings', to: '/settings' },
+              ] as const
+            ).map((m, i) => (
+              <Pressable
+                key={m.label}
+                onPress={() => open(m.to)}
+                style={({ pressed }) => [s.menuRow, i === 0 && s.divider, pressed && { backgroundColor: colors.muted }]}
+              >
+                <Feather name={m.icon} size={20} color={colors.accent} />
+                <Text style={s.menuText}>{m.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </Modal>
+      ) : null}
       <Pressable style={s.search} onPress={editable ? undefined : () => go('/search')}>
         <Feather name="search" size={20} color={colors.secondary} />
         {editable ? (
@@ -137,6 +198,7 @@ export function SearchBar({
 
 /* ---------- Buttons ---------- */
 export function PrimaryButton({ label, onPress, style }: { label: string; onPress: () => void; style?: ViewStyle }) {
+  const s = useS();
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [s.primary, pressed && { opacity: 0.85 }, style]}>
       <Text style={s.primaryText}>{label}</Text>
@@ -145,6 +207,7 @@ export function PrimaryButton({ label, onPress, style }: { label: string; onPres
 }
 
 export function OutlineButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const s = useS();
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [s.outline, pressed && { opacity: 0.7 }]}>
       <Text style={s.outlineText}>{label}</Text>
@@ -153,6 +216,8 @@ export function OutlineButton({ label, onPress }: { label: string; onPress: () =
 }
 
 export function IconSquare({ icon, onPress, label, size = 22 }: { icon: IconName; onPress: () => void; label: string; size?: number }) {
+  const s = useS();
+  const colors = useTheme();
   return (
     <Pressable accessibilityLabel={label} onPress={onPress} style={s.iconSquare}>
       <Feather name={icon} size={size} color={colors.primary} />
@@ -162,14 +227,17 @@ export function IconSquare({ icon, onPress, label, size = 22 }: { icon: IconName
 
 /* ---------- Headings ---------- */
 export function H1({ children, center }: { children: ReactNode; center?: boolean }) {
+  const s = useS();
   return <Text style={[s.h1, center && { textAlign: 'center' }]}>{children}</Text>;
 }
 export function Sub({ children, center, size = 14 }: { children: ReactNode; center?: boolean; size?: number }) {
+  const s = useS();
   return (
     <Text style={[s.sub, { fontSize: size, lineHeight: lh(size) }, center && { textAlign: 'center' }]}>{children}</Text>
   );
 }
 export function Label({ children }: { children: ReactNode }) {
+  const s = useS();
   return <Text style={s.label}>{children}</Text>;
 }
 
@@ -207,6 +275,8 @@ export function NoteEditor({
   favorite?: boolean;
   onToggleFavorite?: () => void;
 }) {
+  const s = useS();
+  const colors = useTheme();
   const input = useRef<TextInputInstance>(null);
   const cursor = useRef(value.length); // last known caret position
   const caretAfterFocus = useRef<number | null>(null);
@@ -369,6 +439,7 @@ export function NoteEditor({
 
 /* ---------- Chip / tag ---------- */
 export function Tag({ text }: { text: string }) {
+  const s = useS();
   return (
     <View style={s.tag}>
       <Text style={s.tagText}>{text}</Text>
@@ -377,6 +448,8 @@ export function Tag({ text }: { text: string }) {
 }
 
 export function Pill({ text, selected, onPress }: { text: string; selected?: boolean; onPress: () => void }) {
+  const s = useS();
+  const colors = useTheme();
   return (
     <Pressable onPress={onPress} style={[s.pill, selected && s.pillOn]}>
       <Text style={[s.pillText, selected && { color: colors.inverse }]}>{text}</Text>
@@ -389,23 +462,30 @@ export function CategoryChoice({
   options,
   selected,
   suggested,
+  tag = 'Suggested',
   onSelect,
 }: {
   options: { id: string; name: string }[];
   selected: string;
   suggested?: string;
+  /** Text of the small tag next to `suggested` ("Suggested", or "This category" when opened from one). */
+  tag?: string;
   onSelect: (id: string) => void;
 }) {
+  const s = useS();
+  const colors = useTheme();
   return (
     <View style={s.choiceBox}>
       {options.map((o, i) => {
         const on = o.id === selected;
         return (
           <Pressable key={o.id} onPress={() => onSelect(o.id)} style={[s.choiceRow, i < options.length - 1 && s.divider]}>
-            <Text style={s.choiceText}>{o.name}</Text>
+            <Text style={s.choiceText} numberOfLines={1}>
+              {o.name}
+            </Text>
             {o.id === suggested ? (
               <View style={s.suggested}>
-                <Text style={s.suggestedText}>Suggested</Text>
+                <Text style={s.suggestedText}>{tag}</Text>
               </View>
             ) : null}
             <View style={{ flex: 1 }} />
@@ -420,6 +500,8 @@ export function CategoryChoice({
 }
 
 export function Checkbox({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => void }) {
+  const s = useS();
+  const colors = useTheme();
   return (
     <Pressable onPress={onToggle} style={s.checkRow} accessibilityRole="checkbox" accessibilityState={{ checked }}>
       <View style={[s.checkbox, checked && s.checkboxOn]}>
@@ -430,21 +512,230 @@ export function Checkbox({ checked, label, onToggle }: { checked: boolean; label
   );
 }
 
-/* ---------- Bottom sheet wrapper (used for modals) ---------- */
-export function Sheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+/* ---------- Radio list (settings option sheets) ---------- */
+export function RadioList<T extends string | number>({
+  options,
+  selected,
+  onSelect,
+}: {
+  options: { id: T; label: string; hint?: string; right?: ReactNode }[];
+  selected: T | null;
+  onSelect: (id: T) => void;
+}) {
+  const s = useS();
+  const colors = useTheme();
   return (
-    <View style={s.sheetBackdrop}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View style={s.sheet}>
-        <View style={s.sheetHandle} />
-        <Text style={s.sheetTitle}>{title}</Text>
-        {children}
-      </View>
+    <View style={s.choiceBox}>
+      {options.map((o, i) => {
+        const on = o.id === selected;
+        return (
+          <Pressable
+            key={String(o.id)}
+            onPress={() => onSelect(o.id)}
+            style={[s.radioRow, i < options.length - 1 && s.divider]}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={s.radioLabel}>{o.label}</Text>
+              {o.hint ? <Text style={s.radioHint}>{o.hint}</Text> : null}
+            </View>
+            {o.right}
+            <View style={[s.radio, on && { borderColor: colors.primary }]}>{on ? <View style={s.radioDot} /> : null}</View>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
-export const s = StyleSheet.create({
+/* ---------- On/off switch ---------- */
+export function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+  const colors = useTheme();
+  return (
+    <Switch
+      value={value}
+      onValueChange={onChange}
+      accessibilityLabel={label}
+      trackColor={{ false: colors.border, true: colors.primary }}
+      thumbColor={colors.card}
+      ios_backgroundColor={colors.border}
+    />
+  );
+}
+
+/* ---------- Settings row (Figma "voiceNest · Settings row") ---------- */
+export function SettingsRow({
+  label,
+  value,
+  hint,
+  onPress,
+  right,
+  last,
+}: {
+  label: string;
+  value?: string;
+  hint?: string;
+  onPress?: () => void;
+  right?: ReactNode;
+  last?: boolean;
+}) {
+  const s = useS();
+  const colors = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [s.settingsRow, !last && s.divider, pressed && { backgroundColor: colors.muted }]}
+      accessibilityRole={onPress ? 'button' : undefined}
+    >
+      <View style={{ flex: 1 }}>
+        <Text style={s.settingsLabel}>{label}</Text>
+        {hint ? <Text style={s.radioHint}>{hint}</Text> : null}
+      </View>
+      {value ? (
+        <Text style={s.settingsValue} numberOfLines={1}>
+          {value}
+        </Text>
+      ) : null}
+      {right}
+      {onPress ? <Feather name="chevron-right" size={18} color={colors.secondary} /> : null}
+    </Pressable>
+  );
+}
+
+/** A group of SettingsRows in one card, with an optional small caps label above it. */
+export function SettingsGroup({ label, children }: { label?: string; children: ReactNode }) {
+  const s = useS();
+  return (
+    <View>
+      {label ? <Text style={s.label}>{label}</Text> : null}
+      <View style={s.choiceBox}>{children}</View>
+    </View>
+  );
+}
+
+/* ---------- Bottom sheet (closes with the back button or a tap on the dimmed area) ---------- */
+export function Sheet({
+  title,
+  sub,
+  children,
+  onClose,
+}: {
+  title: string;
+  sub?: string;
+  children: ReactNode;
+  onClose: () => void;
+}) {
+  const s = useS();
+  const colors = useTheme();
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        <View style={[s.sheetBackdrop, { backgroundColor: colors.scrim }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
+          <View style={s.sheet}>
+            <View style={s.sheetHandle} />
+            <View>
+              <Text style={s.sheetTitle}>{title}</Text>
+              {sub ? <Text style={s.sheetSub}>{sub}</Text> : null}
+            </View>
+            {children}
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+/* ---------- Dialog: a centred card over the dimmed screen ---------- */
+export function Dialog({
+  title,
+  sub,
+  children,
+  onClose,
+}: {
+  title: string;
+  sub?: string;
+  children: ReactNode;
+  onClose?: () => void;
+}) {
+  const s = useS();
+  const colors = useTheme();
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose ?? (() => {})} statusBarTranslucent>
+      <View style={[s.dialogBackdrop, { backgroundColor: colors.scrim }]}>
+        {onClose ? <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" /> : null}
+        <View style={s.dialog}>
+          <Text style={s.sheetTitle}>{title}</Text>
+          {sub ? <Text style={s.sheetSub}>{sub}</Text> : null}
+          {children}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/* ---------- Toast / undo bar ---------- */
+// Sits at the bottom of the screen (over the actions area). With `seconds`, a line shrinks to zero and
+// onTimeout runs at the end (the recording's 10 s Undo). Without it, it fades out after 4 s.
+export function Toast({
+  text,
+  icon,
+  action,
+  onAction,
+  seconds,
+  onTimeout,
+  bottom = 112,
+}: {
+  text: string;
+  icon?: IconName;
+  action?: string;
+  onAction?: () => void;
+  seconds?: number;
+  onTimeout?: () => void;
+  bottom?: number;
+}) {
+  const s = useS();
+  const colors = useTheme();
+  const [progress] = useState(() => new Animated.Value(1));
+  const [opacity] = useState(() => new Animated.Value(0));
+  const done = useRef(onTimeout);
+  useEffect(() => {
+    done.current = onTimeout;
+  });
+  useEffect(() => {
+    Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }).start();
+    const ms = (seconds ?? 4) * 1000;
+    if (seconds) Animated.timing(progress, { toValue: 0, duration: ms, easing: Easing.linear, useNativeDriver: false }).start();
+    const t = setTimeout(() => {
+      if (seconds) done.current?.();
+      else Animated.timing(opacity, { toValue: 0, duration: 300, useNativeDriver: true }).start(() => done.current?.());
+    }, ms);
+    return () => clearTimeout(t);
+  }, [seconds, progress, opacity]);
+  return (
+    <Animated.View style={[s.toast, { bottom, opacity }]} accessibilityLiveRegion="polite" accessibilityRole="alert">
+      <View style={s.toastRow}>
+        {icon ? <Feather name={icon} size={18} color={colors.background} /> : null}
+        <Text style={s.toastText}>{text}</Text>
+        {action && onAction ? (
+          <Pressable onPress={onAction} hitSlop={10} style={s.toastAction} accessibilityRole="button">
+            <Feather name="rotate-ccw" size={16} color={colors.background} />
+            <Text style={s.toastActionText}>{action}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {seconds ? (
+        <Animated.View
+          style={[s.toastProgress, { width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]}
+        />
+      ) : null}
+    </Animated.View>
+  );
+}
+
+const useS = makeStyles((colors) => ({
   page: { flex: 1, backgroundColor: colors.background },
   main: { flex: 1, paddingHorizontal: space.page },
   actions: { paddingHorizontal: space.page, paddingTop: 12, paddingBottom: 16, gap: 10 },
@@ -554,7 +845,7 @@ export const s = StyleSheet.create({
   choiceBox: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 10, overflow: 'hidden' },
   choiceRow: { height: 44, flexDirection: 'row', alignItems: 'center', marginHorizontal: 16 },
   divider: { borderBottomWidth: 1, borderBottomColor: colors.border },
-  choiceText: { fontFamily: fonts.medium, fontSize: 14, color: colors.text, width: 150 },
+  choiceText: { fontFamily: fonts.medium, fontSize: 14, color: colors.text, maxWidth: 170, marginRight: 8 },
   suggested: { backgroundColor: colors.chip, borderRadius: 11, height: 22, paddingHorizontal: 8, justifyContent: 'center' },
   suggestedText: { fontFamily: fonts.medium, fontSize: 11, color: colors.accent },
   radio: {
@@ -583,8 +874,46 @@ export const s = StyleSheet.create({
   checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   checkLabel: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },
 
-  sheetBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(46,53,36,0.35)', justifyContent: 'flex-end' },
+  sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
+  sheetSub: { fontFamily: fonts.regular, fontSize: 13, lineHeight: lh(13), color: colors.secondary, marginTop: 4 },
+  dialogBackdrop: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
+  dialog: { backgroundColor: colors.background, borderRadius: 20, padding: 24, gap: 12 },
+
+  menu: {
+    position: 'absolute',
+    left: 24,
+    width: 220,
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  menuRow: { height: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
+  menuText: { fontFamily: fonts.medium, fontSize: 15, color: colors.text },
+
+  radioRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, paddingVertical: 8 },
+  radioLabel: { fontFamily: fonts.medium, fontSize: 14, lineHeight: lh(14), color: colors.text },
+  radioHint: { fontFamily: fonts.regular, fontSize: 12, lineHeight: lh(12), color: colors.secondary, marginTop: 2 },
+
+  settingsRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
+  settingsLabel: { fontFamily: fonts.medium, fontSize: 14, lineHeight: lh(14), color: colors.text },
+  settingsValue: { fontFamily: fonts.regular, fontSize: 13, color: colors.secondary, maxWidth: 150 },
+
+  toast: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    backgroundColor: colors.text,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  toastRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
+  toastText: { flex: 1, fontFamily: fonts.medium, fontSize: 14, lineHeight: lh(14), color: colors.background },
+  toastAction: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4, paddingHorizontal: 4 },
+  toastActionText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.background },
+  toastProgress: { height: 3, backgroundColor: colors.accent },
   sheet: { backgroundColor: colors.background, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 24, paddingBottom: 36, gap: 12 },
   sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border, marginBottom: 4 },
   sheetTitle: { fontFamily: fonts.medium, fontSize: 19, color: colors.text },
-});
+}));

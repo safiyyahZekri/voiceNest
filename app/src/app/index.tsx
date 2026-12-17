@@ -7,16 +7,17 @@
 // untranscribed (usePendingNotes). Tapping it opens the oldest one on /saved-offline. Hidden when none.
 import { Feather } from '@expo/vector-icons';
 import { Redirect, router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Page, SearchBar } from '@/components/ui';
 import { usePendingNotes } from '@/lib/hooks';
 import { useOnboarding } from '@/lib/onboarding';
-import { colors, fonts, lh } from '@/theme';
+import { fonts, lh, makeStyles, useTheme } from '@/theme';
 
 export default function Home() {
-  const onboarding = useOnboarding(); // saved choice from the welcome screen
+  const st = useSt();
+  const colors = useTheme();
+  const onboarding = useOnboarding(); // saved choice from the welcome screen (Settings can change typing-only)
   const { data: pending } = usePendingNotes(); // oldest first; hooks must run before the early returns below
-  if (!onboarding) return null; // a few ms while it loads
   if (!onboarding.done) return <Redirect href="/welcome" />;
 
   const writeNote = () => router.push('/new-note?mode=typed');
@@ -78,7 +79,7 @@ export default function Home() {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   brand: { fontFamily: fonts.semibold, fontSize: 17, color: colors.secondary },
   title: { fontFamily: fonts.medium, fontSize: 27, lineHeight: lh(27), color: colors.text, marginTop: 4 },
@@ -122,4 +123,4 @@ const st = StyleSheet.create({
     marginBottom: 24,
   },
   writeText: { flex: 1, fontFamily: fonts.medium, fontSize: 14, color: colors.secondary },
-});
+}));

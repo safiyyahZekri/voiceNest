@@ -7,15 +7,17 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { H1, OutlineButton, Page, SearchBar, Sub } from '@/components/ui';
 import { addCategory, deleteCategory, renameCategory } from '@/lib/db';
 import { useCategories, useFavorites } from '@/lib/hooks';
-import { colors, fonts } from '@/theme';
+import { fonts, makeStyles, useTheme } from '@/theme';
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 
 export default function Categories() {
+  const st = useSt();
+  const colors = useTheme();
   const { data } = useCategories();
   const categories = data ?? [];
   const { data: favorites } = useFavorites();
@@ -224,7 +226,7 @@ export default function Categories() {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   row: {
     height: 62,
     flexDirection: 'row',
@@ -241,4 +243,4 @@ const st = StyleSheet.create({
   input: { flex: 1, marginLeft: 12, fontFamily: fonts.medium, fontSize: 14, color: colors.text, padding: 0 },
   iconBtn: { paddingHorizontal: 8, height: 40, justifyContent: 'center' },
   error: { fontFamily: fonts.regular, fontSize: 12, color: colors.accent, marginTop: 6, marginLeft: 4 },
-});
+}));

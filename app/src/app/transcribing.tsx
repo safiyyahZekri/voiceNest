@@ -6,13 +6,14 @@
 // - Any other error → "Try again" or "Type it instead" (which discards the recording).
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, Text, View } from 'react-native';
 import { OutlineButton, Page, PrimaryButton, TopBar } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { discard, transcribe } from '@/lib/notes-service';
-import { colors, fonts, lh } from '@/theme';
+import { fonts, lh, makeStyles } from '@/theme';
 
 function Dot({ delay }: { delay: number }) {
+  const st = useSt();
   const [v] = useState(() => new Animated.Value(0.35));
   useEffect(() => {
     const loop = Animated.loop(
@@ -30,6 +31,7 @@ function Dot({ delay }: { delay: number }) {
 }
 
 export default function Transcribing() {
+  const st = useSt();
   const { noteId } = useLocalSearchParams<{ noteId: string }>();
   const [failed, setFailed] = useState(false);
 
@@ -100,12 +102,12 @@ export default function Transcribing() {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 60 },
   title: { fontFamily: fonts.medium, fontSize: 27, lineHeight: lh(27), color: colors.text, textAlign: 'center' },
   halo: { marginTop: 46, width: 228, height: 228, borderRadius: 114, backgroundColor: colors.halo, alignItems: 'center', justifyContent: 'center' },
   surface: { width: 184, height: 184, borderRadius: 92, backgroundColor: colors.chip, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14 },
-  dot: { width: 14, height: 14, borderRadius: 7, backgroundColor: '#B7B49A' },
+  dot: { width: 14, height: 14, borderRadius: 7, backgroundColor: colors.secondary },
   state: { fontFamily: fonts.medium, fontSize: 18, color: colors.text, marginTop: 20 },
   sub: { fontFamily: fonts.medium, fontSize: 14, color: colors.secondary, marginTop: 4, textAlign: 'center' },
-});
+}));

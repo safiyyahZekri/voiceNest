@@ -8,14 +8,16 @@
 // tappable ☐ / ☑ boxes live inside NoteEditor (Person C), so the checklist is just text in `body`.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { NoteEditor, Page, PrimaryButton, Sub, TopBar } from '@/components/ui';
 import { useNote } from '@/lib/hooks';
 import { captureText, saveEdits } from '@/lib/notes-service';
-import { colors, fonts, lh } from '@/theme';
+import { fonts, lh, makeStyles, useTheme } from '@/theme';
 
 // Typed note: empty editor. Voice note: pass ?noteId= to review the transcript before categorizing.
 export default function NewNote() {
+  const st = useSt();
+  const colors = useTheme();
   const { mode, noteId } = useLocalSearchParams<{ mode?: string; noteId?: string }>();
   const typed = mode === 'typed' || !noteId;
   const { data: note, loading } = useNote(noteId ?? '');
@@ -97,6 +99,6 @@ export default function NewNote() {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   title: { fontFamily: fonts.medium, fontSize: 25, lineHeight: lh(25), color: colors.text, padding: 0 },
-});
+}));

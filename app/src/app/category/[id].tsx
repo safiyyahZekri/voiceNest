@@ -3,13 +3,15 @@
 // transcribed show a "Pending" marker. Tapping a note → /note/[id]; "New note" → /recording.
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { NoteCard } from '@/components/note-card';
 import { H1, Page, PrimaryButton, SearchBar, Sub } from '@/components/ui';
 import { useCategory, useNotesByCategory } from '@/lib/hooks';
-import { colors, fonts } from '@/theme';
+import { fonts, makeStyles, useTheme } from '@/theme';
 
 export default function CategoryScreen() {
+  const st = useSt();
+  const colors = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: category, loading } = useCategory(id);
   const { data: notes } = useNotesByCategory(id); // newest first, refreshes on every db change
@@ -62,10 +64,10 @@ export default function CategoryScreen() {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   crumb: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 30 },
   crumbText: { fontFamily: fonts.regular, fontSize: 12, color: colors.secondary },
   empty: { fontFamily: fonts.regular, fontSize: 14, color: colors.secondary, textAlign: 'center', marginTop: 40 },
   pending: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 4, marginLeft: 2 },
   pendingText: { fontFamily: fonts.regular, fontSize: 11, color: colors.secondary },
-});
+}));

@@ -7,14 +7,14 @@
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { TimePicker, reminderLabel } from '@/components/time-picker';
 import { CategoryChoice, IconSquare, NoteEditor, Page, Pill, PrimaryButton, Sheet, TopBar } from '@/components/ui';
 import { updateNote } from '@/lib/db';
 import { useCategories, useNote } from '@/lib/hooks';
 import { discard, organize } from '@/lib/notes-service';
 import { UNSORTED_ID } from '@/lib/types';
-import { colors, fonts, lh } from '@/theme';
+import { fonts, lh, makeStyles, useTheme } from '@/theme';
 
 /** Quick presets as real dates. Past ones are dropped (e.g. "Tonight" after 8 PM). */
 function makePresets(): { label: string; date: Date }[] {
@@ -34,6 +34,8 @@ function makePresets(): { label: string; date: Date }[] {
 }
 
 export default function NoteScreen() {
+  const st = useSt();
+  const colors = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: note, loading } = useNote(id);
   const { data: categoriesData } = useCategories();
@@ -205,7 +207,7 @@ export default function NoteScreen() {
   );
 }
 
-const st = StyleSheet.create({
+const useSt = makeStyles((colors) => ({
   row: { flexDirection: 'row', gap: 12 },
   bell: {
     width: 48,
@@ -232,4 +234,4 @@ const st = StyleSheet.create({
   missing: { fontFamily: fonts.regular, fontSize: 14, color: colors.secondary, marginTop: 40, textAlign: 'center' },
   clear: { height: 52, paddingHorizontal: 18, borderRadius: 8, borderWidth: 1, borderColor: colors.border, justifyContent: 'center' },
   clearText: { fontFamily: fonts.medium, fontSize: 14, color: colors.secondary },
-});
+}));
