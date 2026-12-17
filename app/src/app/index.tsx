@@ -5,12 +5,14 @@
 // (both read from the saved onboarding choice, lib/onboarding.ts).
 // Under the mic, a small card "N notes waiting for internet" shows while voice notes are still
 // untranscribed (usePendingNotes). Tapping it opens the oldest one on /saved-offline. Hidden when none.
+// After "Remind me in N min" on a reminder, a toast says "<title> snoozed until 5:42 PM" (Figma 01d).
 import { Feather } from '@expo/vector-icons';
 import { Redirect, router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
-import { Page, SearchBar } from '@/components/ui';
+import { Page, SearchBar, Toast } from '@/components/ui';
 import { usePendingNotes } from '@/lib/hooks';
 import { useOnboarding } from '@/lib/onboarding';
+import { clearSnoozed, useSnoozed } from '@/lib/reminders-service';
 import { fonts, lh, makeStyles, useTheme } from '@/theme';
 
 export default function Home() {
@@ -18,6 +20,7 @@ export default function Home() {
   const colors = useTheme();
   const onboarding = useOnboarding(); // saved choice from the welcome screen (Settings can change typing-only)
   const { data: pending } = usePendingNotes(); // oldest first; hooks must run before the early returns below
+  const snoozed = useSnoozed();
   if (!onboarding.done) return <Redirect href="/welcome" />;
 
   const writeNote = () => router.push('/new-note?mode=typed');
@@ -31,51 +34,63 @@ export default function Home() {
     if (firstWaitingId) router.push({ pathname: '/saved-offline', params: { noteId: firstWaitingId } });
   };
 
+  const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
   return (
-    <Page
-      header={<SearchBar lead="logo" />}
-      actions={
-        <Pressable onPress={writeNote} style={st.writeRow} accessibilityLabel="Write a note instead">
-          <Feather name="edit-2" size={20} color={colors.secondary} />
-          <Text style={st.writeText}>Write a note instead</Text>
-          <Feather name="chevron-right" size={18} color={colors.secondary} />
-        </Pressable>
-      }
-    >
-      <View style={st.center}>
-        <Text style={st.brand}>voiceNest</Text>
-        <Text style={st.title}>Capture a thought.</Text>
-
-        {onboarding.typingOnly ? (
-          <Text style={[st.hint, { marginTop: 60 }]}>Typing-only mode is on. Use “Write a note” below.</Text>
-        ) : (
-          <>
-            <Pressable onPress={() => router.push('/recording')} accessibilityLabel="Tap to record" style={st.halo}>
-              <View style={st.ring}>
-                <View style={st.button}>
-                  <Feather name="mic" size={58} color={colors.inverse} />
-                </View>
-              </View>
-            </Pressable>
-            <Text style={st.tap}>Tap to record</Text>
-            <Text style={st.hint}>Speak now. Organize it later.</Text>
-          </>
-        )}
-
-        {waiting.length > 0 && (
-          <Pressable
-            onPress={openWaiting}
-            style={st.waiting}
-            accessibilityRole="button"
-            accessibilityLabel={`${waitingLabel}. Tap to open.`}
-          >
-            <Feather name="cloud-off" size={18} color={colors.accent} />
-            <Text style={st.waitingText}>{waitingLabel}</Text>
+    <View style={{ flex: 1 }}>
+      <Page
+        header={<SearchBar lead="logo" />}
+        actions={
+          <Pressable onPress={writeNote} style={st.writeRow} accessibilityLabel="Write a note instead">
+            <Feather name="edit-2" size={20} color={colors.secondary} />
+            <Text style={st.writeText}>Write a note instead</Text>
             <Feather name="chevron-right" size={18} color={colors.secondary} />
           </Pressable>
-        )}
-      </View>
-    </Page>
+        }
+      >
+        <View style={st.center}>
+          <Text style={st.brand}>voiceNest</Text>
+          <Text style={st.title}>Capture a thought.</Text>
+
+          {onboarding.typingOnly ? (
+            <Text style={[st.hint, { marginTop: 60 }]}>Typing-only mode is on. Use “Write a note” below.</Text>
+          ) : (
+            <>
+              <Pressable onPress={() => router.push('/recording')} accessibilityLabel="Tap to record" style={st.halo}>
+                <View style={st.ring}>
+                  <View style={st.button}>
+                    <Feather name="mic" size={58} color={colors.inverse} />
+                  </View>
+                </View>
+              </Pressable>
+              <Text style={st.tap}>Tap to record</Text>
+              <Text style={st.hint}>Speak now. Organize it later.</Text>
+            </>
+          )}
+
+          {waiting.length > 0 && (
+            <Pressable
+              onPress={openWaiting}
+              style={st.waiting}
+              accessibilityRole="button"
+              accessibilityLabel={`${waitingLabel}. Tap to open.`}
+            >
+              <Feather name="cloud-off" size={18} color={colors.accent} />
+              <Text style={st.waitingText}>{waitingLabel}</Text>
+              <Feather name="chevron-right" size={18} color={colors.secondary} />
+            </Pressable>
+          )}
+        </View>
+      </Page>
+      {snoozed ? (
+        <Toast
+          key={snoozed.until.getTime()}
+          icon="clock"
+          text={`${snoozed.title} snoozed until ${time(snoozed.until)}`}
+          onTimeout={clearSnoozed}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -93,8 +108,22 @@ const useSt = makeStyles((colors) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ring: { width: 208, height: 208, borderRadius: 104, backgroundColor: colors.chip, alignItems: 'center', justifyContent: 'center' },
-  button: { width: 184, height: 184, borderRadius: 92, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  ring: {
+    width: 208,
+    height: 208,
+    borderRadius: 104,
+    backgroundColor: colors.chip,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  button: {
+    width: 184,
+    height: 184,
+    borderRadius: 92,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   tap: { fontFamily: fonts.medium, fontSize: 17, color: colors.text, marginTop: 24 },
   hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.secondary, marginTop: 4, textAlign: 'center' },
   waiting: {

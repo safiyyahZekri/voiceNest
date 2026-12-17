@@ -176,6 +176,19 @@ So nobody waits on anyone, these names are fixed now. Everyone codes against the
 1. Everyone installs the APK. Full run on every phone: speak → pause/resume → transcript → category → reminder → star → save → find it in its category, in Favourites, and by meaning search → the reminder fires.
 2. Then **usability test round 1** (5 students, the 4 tasks from the Milestone 1 task list, think-aloud, measure completion / time / steps / errors, compare with their current method), fix the top issues, round 2 with SUS, final report.
 
+### Round 3 — final touches (branch `round3`, one person does everything)
+
+Approved designs: Figma file above + the canvas https://claude.ai/artifact/BoPewTPNh92Tvm3eXLRbkt (06d, 07b, 07c, 03c8, 01d, 15d–15h, 17b). In round 3 there is no file ownership: any file may change, but section 3's rules still hold. **New or changed screens need an approved prototype first.**
+
+- **Themes + dark mode:** `theme/index.ts` — 5 themes (Moss, Twig & Rose, Lily Pond, Fig Jam, Terracotta), each light + dark; `useTheme()` + `makeStyles((colors) => …)`. Never import a fixed palette.
+- **Settings** (`settings.tsx`, `lib/settings.ts`, `components/settings-sheets.tsx`): look, snooze minutes, reminder sound, add to calendar, governorate + "after a prayer" offset, typing only, split recordings, privacy. Reached from the nest menu (logo on Home).
+- **Recording:** trash discards with no dialog, 10 s Undo toast; split recordings by keyword ("new note" / "نوت جديدة") or by the AI (`parts`), first time asks (03e); `/split` reviews the pieces (03f).
+- **One "Review and save" screen** (`new-note.tsx`, 03c) replaced new-note + organize (`/organize` only redirects). Shared sheets in `components/note-sheets.tsx`.
+- **Reminders:** real alarm via the Clock app (`lib/alarm.ts`, ≤ 24 h, Android), phone calendar event (`lib/calendar.ts`, expo-calendar **legacy** API, works in Expo Go), prayer times (`lib/prayer-times.ts`, AlAdhan + offline fallback), notification buttons Snooze / Done.
+- **Categorize API** now also returns `newCategory` (only when Unsorted) and `parts` (split pieces). The app treats both as optional, so an older deployed server still works. **Redeploy the API** for these to work in the app.
+- DB migration 4: `calendar_event_id`, `alarm`. Categories sort by latest change, empty ones last.
+- **APK only (not testable in Expo Go):** the custom reminder sound (needs a config plugin + new build), home-screen widgets, and reliable reminders.
+
 ## 6. Workflow
 
 1. `git switch main && git pull`, then `git switch -c <your-branch>` (from the table).
