@@ -32,3 +32,5 @@ export const useSearch = (query: string) => useQuery<Note[]>(() => db.searchNote
 export const useFavorites = () => useQuery<Note[]>(db.getFavoriteNotes, []);
 /** Voice notes still waiting to be transcribed (the "waiting for internet" card on Home). */
 export const usePendingNotes = () => useQuery<Note[]>(db.getPendingNotes, []);
+/** Reminders still ahead, soonest first (Next reminders, 09). */
+export const useUpcomingReminders = () => useQuery<Note[]>(db.getUpcomingReminders, []);

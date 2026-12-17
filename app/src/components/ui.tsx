@@ -1,6 +1,6 @@
 // Shared building blocks that match the Figma components. Colours come from the current theme (useTheme).
 // - Page / TopBar / SearchBar: the 100 / main / 100 layout. SearchBar's nest logo opens the nest menu
-//   (01c / 06f: Home, Favourites, every category with its count, All categories, Settings; the current one ticked).
+//   (01c2 / 06f2: Home, Next reminders with its count, the category you're in, All categories, Settings).
 // - Buttons, headings, Pill, Checkbox, Toggle, CategoryChoice / RadioList, SettingsRow.
 // - Sheet (bottom sheet) and Dialog (centred card): both close with Android's back button.
 // - Toast: a bar at the bottom; with `seconds` it shows a shrinking progress line and calls onTimeout.
@@ -28,7 +28,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCategories, useFavorites } from '@/lib/hooks';
+import { useCategories, useUpcomingReminders } from '@/lib/hooks';
 import { fonts, lh, makeStyles, space, useTheme } from '@/theme';
 
 export type IconName = ComponentProps<typeof Feather>['name'];
@@ -113,7 +113,7 @@ export function TopBar({ title, back }: { title: string; back?: Href }) {
 }
 
 /* ---------- Header with a round leading button + search field ---------- */
-// `here` says which screen this is, so the nest menu (06f) can tick it: 'home', 'categories', 'favorites'
+// `here` says which screen this is, so the nest menu (06f) can tick it: 'home', 'categories', 'favorites', 'reminders'
 // or a category id.
 export function SearchBar({
   lead,
@@ -172,14 +172,14 @@ export function SearchBar({
   );
 }
 
-/* ---------- Nest menu (01c / 06f): Home, Favourites, every category, All categories, Settings ---------- */
+/* ---------- Nest menu (01c2 / 06f2): Home, Next reminders, the category you're in, All categories, Settings ---------- */
 function NestMenu({ here, onClose }: { here: string; onClose: () => void }) {
   const s = useS();
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const { data: categories } = useCategories();
-  const { data: favorites } = useFavorites();
+  const { data: reminders } = useUpcomingReminders();
   // From Home a list opens on top; from one list to another it replaces, so Back still leads Home.
   const open = (to: Href) => {
     onClose();
@@ -189,27 +189,45 @@ function NestMenu({ here, onClose }: { here: string; onClose: () => void }) {
   };
   type Row = { key: string; label: string; to: Href; icon: ReactNode; count?: number; current: boolean };
   const icon = (name: IconName, color = colors.accent) => <Feather name={name} size={20} color={color} />;
-  const top: Row[] =
-    here === 'home' ? [] : [{ key: 'home', label: 'Home', to: '/', icon: icon('home', colors.primary), current: false }];
-  const cats: Row[] = [
+  const inCategory = categories?.find((c) => c.id === here);
+  const top: Row[] = [
+    ...(here === 'home'
+      ? []
+      : [{ key: 'home', label: 'Home', to: '/' as Href, icon: icon('home', colors.primary), current: false }]),
     {
-      key: 'fav',
-      label: 'Favourites',
-      to: '/favorites',
-      icon: <FontAwesome name="star" size={20} color={colors.accent} />,
-      count: favorites?.length ?? 0,
-      current: here === 'favorites',
+      key: 'reminders',
+      label: 'Next reminders',
+      to: '/reminders',
+      icon: icon('bell', colors.primary),
+      count: reminders?.length ?? 0,
+      current: here === 'reminders',
     },
-    ...(categories ?? []).map((c) => ({
-      key: c.id,
-      label: c.name,
-      to: { pathname: '/category/[id]', params: { id: c.id } } as Href,
-      icon: icon(c.isSystem ? 'inbox' : 'folder'),
-      count: c.noteCount,
-      current: here === c.id,
-    })),
   ];
-  const bottom: Row[] = [
+  // Only the category you're in (ticked) and All categories: the full list lives on Your categories.
+  const cats: Row[] = [
+    ...(inCategory
+      ? [
+          {
+            key: inCategory.id,
+            label: inCategory.name,
+            to: { pathname: '/category/[id]', params: { id: inCategory.id } } as Href,
+            icon: icon(inCategory.isSystem ? 'inbox' : 'folder'),
+            count: inCategory.noteCount,
+            current: true,
+          },
+        ]
+      : []),
+    ...(here === 'favorites'
+      ? [
+          {
+            key: 'fav',
+            label: 'Favourites',
+            to: '/favorites' as Href,
+            icon: <FontAwesome name="star" size={20} color={colors.accent} />,
+            current: true,
+          },
+        ]
+      : []),
     {
       key: 'all',
       label: 'All categories',
@@ -217,6 +235,8 @@ function NestMenu({ here, onClose }: { here: string; onClose: () => void }) {
       icon: icon('grid', colors.primary),
       current: here === 'categories',
     },
+  ];
+  const bottom: Row[] = [
     { key: 'settings', label: 'Settings', to: '/settings', icon: icon('settings', colors.primary), current: false },
   ];
   const row = (r: Row, last = false) => (

@@ -475,6 +475,16 @@ export async function searchNotes(query: string): Promise<Note[]> {
   return rows.map(toNote);
 }
 
+/** Notes whose reminder is still ahead, soonest first (the Next reminders screen and its count in the nest menu). */
+export async function getUpcomingReminders(): Promise<Note[]> {
+  const db = await database();
+  const rows = await db.getAllAsync<NoteRow>(
+    `SELECT ${NOTE_COLS} FROM notes WHERE deleted_at IS NULL AND reminder_at IS NOT NULL AND reminder_at > ? ORDER BY reminder_at ASC`,
+    new Date().toISOString(),
+  );
+  return rows.map(toNote);
+}
+
 /** Notes the offline queue still has to finish: untranscribed, or never categorized. Oldest first. */
 export async function getUnfinishedNotes(): Promise<Note[]> {
   const db = await database();
