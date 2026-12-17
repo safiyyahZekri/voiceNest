@@ -10,7 +10,7 @@ import { m4aToMp3 } from '../lib/audio';
 import { sanitize } from '../lib/categorization/categorizer';
 import { buildMessages } from '../lib/categorization/prompt';
 import { ProviderError } from '../lib/errors';
-import { postHandler, type Res } from '../lib/http';
+import { postHandler, withKeys, type Res } from '../lib/http';
 import { transcribe, transcriberChain } from '../lib/transcription';
 import type { TranscriptionService } from '../lib/transcription/service';
 import { parseCategorize, parseTranscribe } from '../lib/validate';
@@ -192,4 +192,40 @@ test('missing key → 500 server_misconfigured (no key leaked)', async () => {
   if (saved !== undefined) process.env.GROQ_API_KEY = saved;
   assert.equal(out.status, 500);
   assert.equal(out.body.error.code, 'server_misconfigured');
+});
+
+// ---- several keys per provider ----
+
+test('withKeys moves to the next key on quota/rate-limit/bad-key errors and remembers the working one', async () => {
+  process.env.TEST_KEYS = 'used-up, good';
+  const tried: string[] = [];
+  const call = async (key: string) => {
+    tried.push(key);
+    if (key === 'used-up') throw new ProviderError('Test', 429, 'quota');
+    return `ok with ${key}`;
+  };
+  assert.equal(await withKeys('TEST_KEYS', call), 'ok with good');
+  assert.equal(await withKeys('TEST_KEYS', call), 'ok with good');
+  assert.deepEqual(tried, ['used-up', 'good', 'good']); // the second request starts with the key that worked
+});
+
+test('withKeys does not switch keys on other errors, and throws the last error when all keys fail', async () => {
+  process.env.TEST_KEYS2 = 'a,b';
+  const tried: string[] = [];
+  await assert.rejects(
+    withKeys('TEST_KEYS2', async (k) => {
+      tried.push(k);
+      throw new ProviderError('Test', 400, 'bad audio');
+    }),
+    (e: any) => e.status === 400,
+  );
+  assert.deepEqual(tried, ['a']);
+  await assert.rejects(
+    withKeys('TEST_KEYS2', async () => {
+      throw new ProviderError('Test', 401, 'bad key');
+    }),
+    (e: any) => e.status === 401,
+  );
+  delete process.env.TEST_KEYS3;
+  await assert.rejects(withKeys('TEST_KEYS3', async () => 'x'), (e: any) => e.code === 'server_misconfigured');
 });

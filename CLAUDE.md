@@ -186,6 +186,7 @@ Approved designs: Figma file above + the canvas https://claude.ai/artifact/BoPew
 - **One "Review and save" screen** (`new-note.tsx`, 03c) replaced new-note + organize (`/organize` only redirects). Shared sheets in `components/note-sheets.tsx`.
 - **Reminders:** real alarm via the Clock app (`lib/alarm.ts`, ≤ 24 h, Android), phone calendar event (`lib/calendar.ts`, expo-calendar **legacy** API, works in Expo Go), prayer times (`lib/prayer-times.ts`, AlAdhan + offline fallback), notification buttons Snooze / Done.
 - **Categorize API** now also returns `newCategory` (only when Unsorted) and `parts` (split pieces). The app treats both as optional, so an older deployed server still works. **Redeploy the API** for these to work in the app.
+- **Several keys per provider:** `COHERE_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` may each hold a comma-separated list; on 401/402/403/429 the server moves to the next key (`withKeys` in `api/lib/http.ts`).
 - DB migration 4: `calendar_event_id`, `alarm`. Categories sort by latest change, empty ones last.
 - **APK only (not testable in Expo Go):** the custom reminder sound (needs a config plugin + new build), home-screen widgets, and reliable reminders.
 

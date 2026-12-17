@@ -1,4 +1,6 @@
-// Minimal request/response types (the parts of Vercel's Node runtime we use) and a fetch helper.
+// Minimal request/response types (the parts of Vercel's Node runtime we use), a fetch helper, and withKeys():
+// each key variable may hold several keys separated by commas ("key1,key2"), so when one runs out of its
+// daily/monthly quota the next one is used.
 import { AppError, ProviderError, sendError } from './errors';
 
 export interface Req {
@@ -38,11 +40,45 @@ export function postHandler(run: (body: Record<string, unknown>) => Promise<unkn
   };
 }
 
-/** Reads a required environment variable or fails with a clear server error. */
-export function requireEnv(name: string): string {
-  const v = process.env[name];
-  if (!v) throw new AppError(500, 'server_misconfigured', `${name} is not set on the server.`);
-  return v;
+/** All keys in a variable: "k1, k2,k3" → ["k1", "k2", "k3"]. Fails with a clear server error if there are none. */
+export function keysOf(name: string): string[] {
+  const keys = (process.env[name] ?? '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean);
+  if (keys.length === 0) throw new AppError(500, 'server_misconfigured', `${name} is not set on the server.`);
+  return keys;
+}
+
+/** Statuses that mean "this key can't be used right now" (quota, rate limit, bad or blocked key): try the next key. */
+const KEY_PROBLEM = new Set([401, 402, 403, 429]);
+
+// Index of the key that worked last, per variable. Kept while the server instance is warm, so a used-up
+// first key isn't tried again on every request.
+const preferred = new Map<string, number>();
+
+/**
+ * Runs `call` with the keys from `name`, starting with the one that worked last. Moves to the next key only
+ * when the provider rejects the key (401/402/403/429); any other error (bad audio, outage) is thrown at once,
+ * because another key wouldn't help. If every key fails, the last error is thrown. Keys are never logged.
+ */
+export async function withKeys<T>(name: string, call: (key: string) => Promise<T>): Promise<T> {
+  const keys = keysOf(name);
+  const start = (preferred.get(name) ?? 0) % keys.length;
+  let lastError: unknown;
+  for (let i = 0; i < keys.length; i++) {
+    const at = (start + i) % keys.length;
+    try {
+      const result = await call(keys[at]);
+      preferred.set(name, at);
+      return result;
+    } catch (e) {
+      lastError = e;
+      if (!(e instanceof ProviderError && e.status !== null && KEY_PROBLEM.has(e.status))) throw e;
+      if (keys.length > 1) console.warn(`[keys] ${name} key #${at + 1} of ${keys.length} refused (HTTP ${e.status}), trying the next one`);
+    }
+  }
+  throw lastError;
 }
 
 /** fetch → JSON, mapping failures to ProviderError. */
