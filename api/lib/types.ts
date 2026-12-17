@@ -23,3 +23,20 @@ export type EmbedRequest = { texts: string[]; kind: EmbedKind };
 export type EmbedResponse = { vectors: number[][]; model: string };
 
 export const UNSORTED = 'Unsorted';
+
+// ---- reminders for the web (iPhone home-screen) app: Web Push, scheduled with QStash ----
+
+/** A browser push subscription, as PushSubscription.toJSON() gives it. */
+export type PushSubscriptionJSON = { endpoint: string; keys: { p256dh: string; auth: string } };
+export type ScheduleReminderRequest = {
+  subscription: PushSubscriptionJSON;
+  /** When to notify (ISO 8601, in the future). */
+  at: string;
+  title: string;
+  body: string;
+  noteId: string;
+};
+/** id: cancels this reminder (stays the same across the 6-day hops of a far-off reminder). */
+export type ScheduleReminderResponse = { id: string };
+export type CancelReminderRequest = { id: string };
+export type CancelReminderResponse = { cancelled: true };

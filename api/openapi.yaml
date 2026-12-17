@@ -80,6 +80,61 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
+  /api/v1/reminders:
+    post:
+      summary: Schedule a reminder for the web app (Web Push, held by QStash)
+      description: |
+        For the web (iPhone home-screen) app only: Safari can't schedule a notification on the phone, so
+        the reminder is held by the scheduler (Upstash QStash) and sent with Web Push at its time. The
+        server keeps nothing; the reminder (subscription, title, body, time) waits inside the scheduled
+        message. Reminders more than 6 days away hop (held 6 days, re-held) under the same id.
+        Env: QSTASH_TOKEN, QSTASH_CURRENT_SIGNING_KEY, QSTASH_NEXT_SIGNING_KEY, VAPID_PUBLIC_KEY,
+        VAPID_PRIVATE_KEY (optional QSTASH_URL, VAPID_SUBJECT, API_PUBLIC_URL).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScheduleReminderRequest' }
+      responses:
+        '200':
+          description: Scheduled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleReminderResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/v1/reminders/cancel:
+    post:
+      summary: Cancel a web reminder (when it's changed, removed, or its note deleted)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, pattern: '^rem_[0-9a-f]{32}$' }
+      responses:
+        '200':
+          description: Cancelled (also when nothing was waiting)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cancelled]
+                properties:
+                  cancelled: { type: boolean, enum: [true] }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/v1/push:
+    post:
+      summary: Scheduler callback (QStash only, signed with Upstash-Signature); sends the Web Push
+      description: Not for the app. 401 without a valid signature; 5xx makes QStash retry.
+      responses:
+        '200': { description: 'Done: { "result": "sent" | "hopped" | "gone" }' }
+        '401': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
 components:
   responses:
     Error:
@@ -183,3 +238,29 @@ components:
             type: array
             items: { type: number }
         model: { type: string, description: The embedding model used; stored with each note's vector }
+    PushSubscription:
+      type: object
+      description: PushSubscription.toJSON() from the browser; endpoint must be a browser push service
+      required: [endpoint, keys]
+      properties:
+        endpoint: { type: string, format: uri }
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh: { type: string }
+            auth: { type: string }
+    ScheduleReminderRequest:
+      type: object
+      required: [subscription, at, title, body, noteId]
+      properties:
+        subscription: { $ref: '#/components/schemas/PushSubscription' }
+        at: { type: string, format: date-time, description: In the future, within 366 days }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        body: { type: string, maxLength: 500 }
+        noteId: { type: string, description: Opened when the notification is tapped }
+    ScheduleReminderResponse:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, pattern: '^rem_[0-9a-f]{32}$', description: Pass to /reminders/cancel }

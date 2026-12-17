@@ -1,9 +1,12 @@
 // Local server that runs the same handlers as Vercel, without a Vercel account.
-// Usage (from api/): npm run dev   → http://localhost:3000/api/v1/transcribe, /categorize and /embed
+// Usage (from api/): npm run dev   → http://localhost:3000/api/v1/transcribe, /categorize, /embed, /reminders
+// and /reminders/cancel (/push is only called by QStash, which can't reach localhost).
 // Reads keys from api/.env. For the real Vercel runtime locally, use `npx vercel dev` instead.
 import { createServer } from 'node:http';
 import categorize from '../api/v1/categorize';
 import embed from '../api/v1/embed';
+import cancelReminder from '../api/v1/reminders/cancel';
+import scheduleReminder from '../api/v1/reminders/index';
 import transcribe from '../api/v1/transcribe';
 import type { Handler, Res } from '../lib/http';
 
@@ -11,6 +14,8 @@ const routes: Record<string, Handler> = {
   '/api/v1/transcribe': transcribe,
   '/api/v1/categorize': categorize,
   '/api/v1/embed': embed,
+  '/api/v1/reminders': scheduleReminder,
+  '/api/v1/reminders/cancel': cancelReminder,
 };
 const MAX_BODY = 4_500_000; // same as Vercel
 
