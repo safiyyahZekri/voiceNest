@@ -11,6 +11,7 @@
 // a note hangs on ("after Maghrib" → governorate sheet the first time, then the real time, 04d / 04e), whether
 // it should ring as an alarm, a new-category idea (03c7) and, for recordings, an offer to split (03d / 03e).
 // "Save note" → organize() stores everything, schedules the reminder (and alarm / calendar), opens the category.
+// Leaving before saving asks "Save this note?" (03c9): Save, Keep editing or Discard (a recording is deleted).
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Text, TextInput, View } from 'react-native';
@@ -25,11 +26,21 @@ import {
   type Detected,
   type ReminderDraft,
 } from '@/components/note-sheets';
+import { useLeaveGuard } from '@/components/leave-guard';
 import { GovernorateSheet, SplitDialog } from '@/components/settings-sheets';
 import { Dialog, NoteEditor, OutlineButton, Page, PrimaryButton, Sub, Toast, TopBar, useKeyboardVisible } from '@/components/ui';
 import { alarmPossible, asksForAlarm } from '@/lib/alarm';
 import { useCategories, useNote } from '@/lib/hooks';
-import { captureText, organize, saveEdits, setSplit, splitSentences, suggestText, type Suggestion } from '@/lib/notes-service';
+import {
+  captureText,
+  discard,
+  organize,
+  saveEdits,
+  setSplit,
+  splitSentences,
+  suggestText,
+  type Suggestion,
+} from '@/lib/notes-service';
 import { prayerPhrase } from '@/lib/prayer-times';
 import { getSettings, updateSettings, useSettings } from '@/lib/settings';
 import { UNSORTED_ID, type Category, type ID } from '@/lib/types';
@@ -210,6 +221,23 @@ export default function ReviewAndSave() {
     .filter(Boolean)
     .join(' · ');
 
+  // 03c9: leaving before "Save note" asks first. A recording is already a note, so Discard deletes it.
+  const guard = useLeaveGuard({
+    dirty: noteId ? !!note : hasText(body) || !!title.trim(),
+    title: 'Save this note?',
+    sub: "You haven't saved it yet. If you leave, it's gone.",
+    saveLabel: 'Save note',
+    discardLabel: 'Discard note',
+    onSave: async () => {
+      await save(); // leaves the screen itself when it worked; else the error shows here
+      return false;
+    },
+    onDiscard: async () => {
+      const id = noteId ?? createdId.current;
+      if (id) await discard(id);
+    },
+  });
+
   const save = async () => {
     if (saving || suggesting || !canSave) return;
     if (draft.at && draft.at.getTime() <= Date.now()) {
@@ -243,6 +271,7 @@ export default function ReviewAndSave() {
           'Notifications are off for voiceNest. Turn them on in your phone settings to get reminders.',
         );
       }
+      guard.allowLeave();
       router.dismissAll();
       router.push({ pathname: '/category/[id]', params: { id: categoryId } });
     } catch {
@@ -269,6 +298,7 @@ export default function ReviewAndSave() {
           ? suggestion.parts
           : splitSentences(body);
     setSplit(id, pieces.length ? pieces : [body], parts ? 'ai' : 'hand');
+    guard.allowLeave();
     router.replace({ pathname: '/split', params: { noteId: id } });
   };
 
@@ -365,6 +395,7 @@ export default function ReviewAndSave() {
           onSplit={() => void split()}
         />
       </Page>
+      {guard.element}
 
       {sheet.kind === 'category' ? (
         <CategorySheet

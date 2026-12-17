@@ -23,7 +23,13 @@ import {
 
 export const newId = (): ID => randomUUID();
 const now = () => new Date().toISOString();
-const sync = (id: ID = newId(), at = now()): SyncFields => ({ id, ownerId: 'local', createdAt: at, updatedAt: at, deletedAt: null });
+const sync = (id: ID = newId(), at = now()): SyncFields => ({
+  id,
+  ownerId: 'local',
+  createdAt: at,
+  updatedAt: at,
+  deletedAt: null,
+});
 
 // ---- change notifications (hooks.ts re-reads when this fires) ----
 const listeners = new Set<() => void>();
@@ -370,6 +376,17 @@ export async function deleteCategory(id: ID): Promise<void> {
   changed();
 }
 
+/** Undo for deleteCategory: brings the category back and moves the given notes back into it. */
+export async function restoreCategory(id: ID, noteIds: ID[]): Promise<void> {
+  const db = await database();
+  const at = now();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE categories SET deleted_at = NULL, updated_at = ? WHERE id = ?', at, id);
+    for (const n of noteIds) await db.runAsync('UPDATE notes SET category_id = ?, updated_at = ? WHERE id = ?', id, at, n);
+  });
+  changed();
+}
+
 // ---- notes ----
 
 /** Newest first. */
@@ -432,6 +449,16 @@ export async function deleteNote(id: ID): Promise<void> {
   const db = await database();
   const at = now();
   await db.runAsync('UPDATE notes SET deleted_at = ?, updated_at = ? WHERE id = ?', at, at, id);
+  changed();
+}
+
+/** Undo for deleteNote: the notes come back as they were. */
+export async function restoreNotes(ids: ID[]): Promise<void> {
+  const db = await database();
+  const at = now();
+  await db.withTransactionAsync(async () => {
+    for (const id of ids) await db.runAsync('UPDATE notes SET deleted_at = NULL, updated_at = ? WHERE id = ?', at, id);
+  });
   changed();
 }
 

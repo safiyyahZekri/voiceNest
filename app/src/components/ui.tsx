@@ -1,6 +1,6 @@
 // Shared building blocks that match the Figma components. Colours come from the current theme (useTheme).
 // - Page / TopBar / SearchBar: the 100 / main / 100 layout. SearchBar's nest logo opens the nest menu
-//   (Figma 01c: Your categories, Settings).
+//   (01c / 06f: Home, Favourites, every category with its count, All categories, Settings; the current one ticked).
 // - Buttons, headings, Pill, Checkbox, Toggle, CategoryChoice / RadioList, SettingsRow.
 // - Sheet (bottom sheet) and Dialog (centred card): both close with Android's back button.
 // - Toast: a bar at the bottom; with `seconds` it shows a shrinking progress line and calls onTimeout.
@@ -23,16 +23,19 @@ import {
   TextInput,
   Switch,
   View,
+  useWindowDimensions,
   type TextInputInstance,
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCategories, useFavorites } from '@/lib/hooks';
 import { fonts, lh, makeStyles, space, useTheme } from '@/theme';
 
 export type IconName = ComponentProps<typeof Feather>['name'];
 export const nest = require('../../assets/images/nest.png');
 
-const go = (to?: Href) => (to ? router.push(to) : router.back());
+// Back to Home pops the screens above it (so a screen can ask before it's left) instead of stacking Home again.
+const go = (to?: Href) => (!to ? router.back() : to === '/' ? router.dismissTo('/') : router.push(to));
 
 /** The nest logo, tinted for the current theme (light themes: text colour, dark themes: primary). */
 export function NestLogo({ width = 32 }: { width?: number }) {
@@ -110,38 +113,33 @@ export function TopBar({ title, back }: { title: string; back?: Href }) {
 }
 
 /* ---------- Header with a round leading button + search field ---------- */
+// `here` says which screen this is, so the nest menu (06f) can tick it: 'home', 'categories', 'favorites'
+// or a category id.
 export function SearchBar({
   lead,
+  here = 'home',
   value,
   onChangeText,
   autoFocus,
 }: {
-  lead: 'logo' | 'add' | 'back';
+  lead: 'logo' | 'back';
+  here?: string;
   value?: string;
   onChangeText?: (t: string) => void;
   autoFocus?: boolean;
 }) {
   const s = useS();
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const [menu, setMenu] = useState(false);
-  const open = (to: Href) => {
-    setMenu(false);
-    router.push(to);
-  };
   const leadEl =
     lead === 'logo' ? (
       <Pressable
         accessibilityLabel="Open your nest"
-        accessibilityHint="Your categories and Settings"
+        accessibilityHint="Home, your categories and Settings"
         onPress={() => setMenu(true)}
         style={({ pressed }) => [s.logoBtn, (pressed || menu) && { backgroundColor: colors.muted }]}
       >
         <NestLogo />
-      </Pressable>
-    ) : lead === 'add' ? (
-      <Pressable accessibilityLabel="New voice note" onPress={() => go('/recording')} style={s.addBtn}>
-        <Feather name="plus" size={22} color={colors.inverse} />
       </Pressable>
     ) : (
       <Pressable accessibilityLabel="Back" onPress={() => go()} style={s.backBtn}>
@@ -153,32 +151,7 @@ export function SearchBar({
   return (
     <View style={s.searchRow}>
       {leadEl}
-      {lead === 'logo' ? (
-        <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)} statusBarTranslucent>
-          <Pressable
-            style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]}
-            onPress={() => setMenu(false)}
-            accessibilityLabel="Close menu"
-          />
-          <View style={[s.menu, { top: insets.top + 80 }]}>
-            {(
-              [
-                { label: 'Your categories', icon: 'folder', to: '/categories' },
-                { label: 'Settings', icon: 'settings', to: '/settings' },
-              ] as const
-            ).map((m, i) => (
-              <Pressable
-                key={m.label}
-                onPress={() => open(m.to)}
-                style={({ pressed }) => [s.menuRow, i === 0 && s.divider, pressed && { backgroundColor: colors.muted }]}
-              >
-                <Feather name={m.icon} size={20} color={colors.accent} />
-                <Text style={s.menuText}>{m.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </Modal>
-      ) : null}
+      {menu ? <NestMenu here={here} onClose={() => setMenu(false)} /> : null}
       <Pressable style={s.search} onPress={editable ? undefined : () => go('/search')}>
         <Feather name="search" size={20} color={colors.secondary} />
         {editable ? (
@@ -199,11 +172,113 @@ export function SearchBar({
   );
 }
 
-/* ---------- Buttons ---------- */
-export function PrimaryButton({ label, onPress, style }: { label: string; onPress: () => void; style?: ViewStyle }) {
+/* ---------- Nest menu (01c / 06f): Home, Favourites, every category, All categories, Settings ---------- */
+function NestMenu({ here, onClose }: { here: string; onClose: () => void }) {
   const s = useS();
+  const colors = useTheme();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const { data: categories } = useCategories();
+  const { data: favorites } = useFavorites();
+  // From Home a list opens on top; from one list to another it replaces, so Back still leads Home.
+  const open = (to: Href) => {
+    onClose();
+    if (to === '/') router.dismissTo('/');
+    else if (here === 'home' || to === '/settings') router.push(to);
+    else router.replace(to);
+  };
+  type Row = { key: string; label: string; to: Href; icon: ReactNode; count?: number; current: boolean };
+  const icon = (name: IconName, color = colors.accent) => <Feather name={name} size={20} color={color} />;
+  const top: Row[] =
+    here === 'home' ? [] : [{ key: 'home', label: 'Home', to: '/', icon: icon('home', colors.primary), current: false }];
+  const cats: Row[] = [
+    {
+      key: 'fav',
+      label: 'Favourites',
+      to: '/favorites',
+      icon: <FontAwesome name="star" size={20} color={colors.accent} />,
+      count: favorites?.length ?? 0,
+      current: here === 'favorites',
+    },
+    ...(categories ?? []).map((c) => ({
+      key: c.id,
+      label: c.name,
+      to: { pathname: '/category/[id]', params: { id: c.id } } as Href,
+      icon: icon(c.isSystem ? 'inbox' : 'folder'),
+      count: c.noteCount,
+      current: here === c.id,
+    })),
+  ];
+  const bottom: Row[] = [
+    {
+      key: 'all',
+      label: 'All categories',
+      to: '/categories',
+      icon: icon('grid', colors.primary),
+      current: here === 'categories',
+    },
+    { key: 'settings', label: 'Settings', to: '/settings', icon: icon('settings', colors.primary), current: false },
+  ];
+  const row = (r: Row, last = false) => (
+    <Pressable
+      key={r.key}
+      onPress={() => (r.current ? onClose() : open(r.to))}
+      accessibilityRole="menuitem"
+      accessibilityState={{ selected: r.current }}
+      style={({ pressed }) => [
+        s.menuRow,
+        !last && s.divider,
+        r.current && { backgroundColor: colors.halo },
+        pressed && { backgroundColor: colors.muted },
+      ]}
+    >
+      {r.icon}
+      <Text style={[s.menuText, { flex: 1 }, r.current && { fontFamily: fonts.semibold }]} numberOfLines={1}>
+        {r.label}
+      </Text>
+      {r.current ? (
+        <Feather name="check" size={18} color={colors.primary} />
+      ) : r.count !== undefined ? (
+        <Text style={s.menuCount}>{r.count}</Text>
+      ) : null}
+    </Pressable>
+  );
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [s.primary, pressed && { opacity: 0.85 }, style]}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable
+        style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]}
+        onPress={onClose}
+        accessibilityLabel="Close menu"
+      />
+      <View style={[s.menu, { top: insets.top + 80, maxHeight: height - insets.top - 120 }]} accessibilityRole="menu">
+        <ScrollView>
+          {top.map((r) => row(r))}
+          <Text style={s.menuLabel}>CATEGORIES</Text>
+          {cats.map((r) => row(r))}
+          {bottom.map((r, i) => row(r, i === bottom.length - 1))}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+/* ---------- Buttons ---------- */
+export function PrimaryButton({
+  label,
+  onPress,
+  style,
+  icon,
+}: {
+  label: string;
+  onPress: () => void;
+  style?: ViewStyle;
+  icon?: IconName;
+}) {
+  const s = useS();
+  const colors = useTheme();
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [s.primary, icon && s.withIcon, pressed && { opacity: 0.85 }, style]}>
+      {icon ? <Feather name={icon} size={20} color={colors.inverse} /> : null}
       <Text style={s.primaryText}>{label}</Text>
     </Pressable>
   );
@@ -780,14 +855,6 @@ const useS = makeStyles((colors) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  addBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   search: {
     flex: 1,
     height: 48,
@@ -810,6 +877,7 @@ const useS = makeStyles((colors) => ({
     flex: 1,
   },
   primaryText: { fontFamily: fonts.medium, fontSize: 15, color: colors.inverse },
+  withIcon: { flexDirection: 'row', gap: 8 },
   outline: {
     height: 52,
     borderRadius: 8,
@@ -924,15 +992,25 @@ const useS = makeStyles((colors) => ({
   menu: {
     position: 'absolute',
     left: 24,
-    width: 220,
+    width: 270,
     backgroundColor: colors.card,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
   },
-  menuRow: { height: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
+  menuRow: { height: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
   menuText: { fontFamily: fonts.medium, fontSize: 15, color: colors.text },
+  menuCount: { fontFamily: fonts.regular, fontSize: 12, color: colors.secondary },
+  menuLabel: {
+    fontFamily: fonts.semibold,
+    fontSize: 10,
+    letterSpacing: 0.4,
+    color: colors.secondary,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 4,
+  },
 
   radioRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, paddingVertical: 8 },
   radioLabel: { fontFamily: fonts.medium, fontSize: 14, lineHeight: lh(14), color: colors.text },

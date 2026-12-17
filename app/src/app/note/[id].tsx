@@ -5,7 +5,7 @@
 // dialog), mic (adds a recording to the end of this note: /recording?append=<id>) and "Save changes",
 // which goes through organize(): category, real reminder time, alarm, calendar event.
 // The star is saved right away (no Save needed). Creating a category here offers to move matching
-// Unsorted notes into it (06d).
+// Unsorted notes into it (06d). Leaving with edits that are not saved asks first (07d, components/leave-guard).
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -18,6 +18,7 @@ import {
   reminderTitle,
   type ReminderDraft,
 } from '@/components/note-sheets';
+import { useLeaveGuard } from '@/components/leave-guard';
 import { Dialog, IconSquare, NoteEditor, OutlineButton, Page, PrimaryButton, TopBar } from '@/components/ui';
 import { updateNote } from '@/lib/db';
 import { useCategories, useNote } from '@/lib/hooks';
@@ -67,6 +68,33 @@ export default function NoteScreen() {
     if (note && hydrated.current) setBody(note.body);
   }, [note?.body]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 07d: leaving with edits that aren't saved asks first.
+  const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
+  const dirty =
+    !!note &&
+    (title !== note.title ||
+      body !== note.body ||
+      categoryId !== note.categoryId ||
+      iso(draft.at) !== iso(note.reminderAt) ||
+      (!!draft.at && draft.alarm !== note.alarm));
+  const guard = useLeaveGuard({
+    dirty,
+    title: 'Save your changes?',
+    sub: "You changed this note but didn't save it.",
+    saveLabel: 'Save changes',
+    discardLabel: 'Discard changes',
+    onSave: async () => {
+      if (!note) return;
+      await organize(note.id, {
+        categoryId,
+        title,
+        body,
+        reminderAt: draft.at ? draft.at.toISOString() : null,
+        alarm: draft.alarm,
+      });
+    },
+  });
+
   if (!note) {
     return (
       <Page header={<TopBar title="Edit note" />}>
@@ -89,6 +117,7 @@ export default function NoteScreen() {
 
   const save = async () => {
     await persist();
+    guard.allowLeave();
     router.back();
   };
 
@@ -170,6 +199,8 @@ export default function NoteScreen() {
         />
       ) : null}
 
+      {guard.element}
+
       {sheet === 'delete' ? (
         <Dialog
           title="Delete this note?"
@@ -185,6 +216,7 @@ export default function NoteScreen() {
               onPress={async () => {
                 setSheet('none');
                 await discard(note.id);
+                guard.allowLeave();
                 router.back();
               }}
               style={{ flex: 1, backgroundColor: colors.danger }}

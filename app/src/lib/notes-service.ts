@@ -41,10 +41,7 @@ export function captureText(text: string, title = '', isFavorite = false): Promi
 }
 
 /** Save edits made on the "Edit new note" screen before the user picks a category. */
-export async function saveEdits(
-  noteId: ID,
-  edits: { title?: string; body?: string; isFavorite?: boolean },
-): Promise<Note> {
+export async function saveEdits(noteId: ID, edits: { title?: string; body?: string; isFavorite?: boolean }): Promise<Note> {
   const note = await db.updateNote(noteId, {
     ...(edits.title !== undefined && { title: edits.title }),
     ...(edits.body !== undefined && { body: edits.body }),
@@ -179,6 +176,49 @@ export async function discard(noteId: ID): Promise<void> {
   await db.deleteNote(noteId);
 }
 
+// ---- deleting from a list, with Undo (06g / 06h / 05c / 05d) ----
+// The notes disappear at once and their reminders are cancelled (so none rings for a deleted note). Undo brings
+// them back and schedules the reminders again. Audio and calendar events are only removed by finishDelete(),
+// which the screen calls when the 10-second Undo bar is gone.
+
+export async function deleteNotes(notes: Note[]): Promise<void> {
+  for (const n of notes) {
+    if (n.reminderNotificationId) await cancelReminder(n.reminderNotificationId);
+    await db.deleteNote(n.id);
+  }
+}
+
+export async function undeleteNotes(notes: Note[]): Promise<void> {
+  await db.restoreNotes(notes.map((n) => n.id));
+  for (const n of notes) {
+    if (!n.reminderAt || new Date(n.reminderAt).getTime() <= Date.now()) continue;
+    const id = await scheduleReminder(n);
+    await db.updateNote(n.id, { reminderNotificationId: id });
+  }
+}
+
+export async function finishDelete(notes: Note[]): Promise<void> {
+  for (const n of notes) {
+    if (n.audioUri) await deleteAudio(n.audioUri);
+    await deleteCalendarEvent(n.calendarEventId);
+  }
+}
+
+/** Deletes categories (their notes move to Unsorted). Returns what Undo needs. */
+export async function deleteCategories(ids: ID[]): Promise<{ id: ID; noteIds: ID[] }[]> {
+  const undo: { id: ID; noteIds: ID[] }[] = [];
+  for (const id of ids) {
+    const notes = await db.getNotesByCategory(id);
+    await db.deleteCategory(id);
+    undo.push({ id, noteIds: notes.map((n) => n.id) });
+  }
+  return undo;
+}
+
+export async function undeleteCategories(undo: { id: ID; noteIds: ID[] }[]): Promise<void> {
+  for (const u of undo) await db.restoreCategory(u.id, u.noteIds);
+}
+
 /** Move notes into a category (the "Move matching notes" sheet). Counts as the user's choice. */
 export async function moveNotes(ids: ID[], categoryId: ID): Promise<void> {
   for (const id of ids) await db.updateNote(id, { categoryId, categorySource: 'user' });
@@ -187,7 +227,8 @@ export async function moveNotes(ids: ID[], categoryId: ID): Promise<void> {
 // ---- splitting one recording into several notes ----
 
 // "new note" said out loud between topics. Arabic: نوت جديدة / نوت جديده / نوتة جديدة / ملاحظة جديدة.
-const SPLIT_WORD = /(?:^|[\s،,.!?؟:;-]+)(?:new note|ne[wx]t note|نوت(?:ه|ة)? جديد(?:ه|ة)|ملاحظ(?:ه|ة) جديد(?:ه|ة))(?=$|[\s،,.!?؟:;-])[\s،,.!?؟:;-]*/gi;
+const SPLIT_WORD =
+  /(?:^|[\s،,.!?؟:;-]+)(?:new note|ne[wx]t note|نوت(?:ه|ة)? جديد(?:ه|ة)|ملاحظ(?:ه|ة) جديد(?:ه|ة))(?=$|[\s،,.!?؟:;-])[\s،,.!?؟:;-]*/gi;
 
 /** The text cut into sentences (at . ! ? ؟ … or a new line), for splitting by hand. */
 export function splitSentences(text: string): string[] {
@@ -199,7 +240,10 @@ export function splitSentences(text: string): string[] {
 
 /** The text cut at every spoken "new note". [] when the keyword isn't there (or leaves fewer than 2 pieces). */
 export function splitByKeyword(text: string): string[] {
-  const parts = text.split(SPLIT_WORD).map((p) => p.trim()).filter((p) => p.replace(/[\s.،,]/g, '').length > 0);
+  const parts = text
+    .split(SPLIT_WORD)
+    .map((p) => p.trim())
+    .filter((p) => p.replace(/[\s.،,]/g, '').length > 0);
   return parts.length >= 2 ? parts : [];
 }
 
