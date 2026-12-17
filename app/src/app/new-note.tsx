@@ -12,6 +12,9 @@
 // it should ring as an alarm, a new-category idea (shown on the strip as "+ New: Gym", 03c10, and in the sheet, 03c7) and, for recordings, an offer to split (03d / 03e).
 // "Save note" → organize() stores everything, schedules the reminder (and alarm / calendar), opens the category.
 // Leaving before saving asks "Save this note?" (03c9): Save, Keep editing or Discard (a recording is deleted).
+// The first time a note gets here, once the whole screen shows (keyboard closed, AI answered, no sheet open),
+// the Review and save tour (03g, components/tour.tsx) explains the editor icons, the category, the reminder,
+// the alarm / calendar options (it opens the Reminder sheet for that step) and Settings.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Text, TextInput, View } from 'react-native';
@@ -28,6 +31,7 @@ import {
   type ReminderDraft,
 } from '@/components/note-sheets';
 import { useLeaveGuard } from '@/components/leave-guard';
+import { Tour, editTour } from '@/components/tour';
 import { GovernorateSheet, SplitDialog } from '@/components/settings-sheets';
 import { Dialog, NoteEditor, OutlineButton, Page, PrimaryButton, Sub, Toast, TopBar, useKeyboardVisible } from '@/components/ui';
 import { alarmPossible, asksForAlarm } from '@/lib/alarm';
@@ -236,6 +240,16 @@ export default function ReviewAndSave() {
   };
   const canSave = hasText(body);
 
+  // 03g tour: starts once the whole screen is showing, then runs to the end even while its step 4 opens a sheet.
+  const [touring, setTouring] = useState(false);
+  const tourReady =
+    !settings.editTourDone && !typing && !suggesting && sheet.kind === 'none' && hasText(body) && (typed || !!note);
+  useEffect(() => {
+    if (!tourReady || touring) return;
+    const t = setTimeout(() => setTouring(true), 700);
+    return () => clearTimeout(t);
+  }, [tourReady, touring]);
+
   const reminderSub = [
     draft.at && draft.fromNote ? 'Detected from your note' : null,
     draft.at && draft.alarm ? 'Alarm' : null,
@@ -418,6 +432,7 @@ export default function ReviewAndSave() {
           favorite={favorite}
           onToggleFavorite={() => setFavorite((f) => !f)}
           onSplit={() => void split()}
+          tourId="editor.tools"
         />
       </Page>
       {guard.element}
@@ -483,6 +498,18 @@ export default function ReviewAndSave() {
 
       {toast ? <Toast text={toast} icon="moon" onTimeout={() => setToast(null)} bottom={250} /> : null}
       {made ? <Toast text={made} icon="check" onTimeout={() => setMade(null)} bottom={290} /> : null}
+      {touring ? (
+        <Tour
+          steps={editTour({
+            open: () => setSheet({ kind: 'reminder' }),
+            close: () => setSheet({ kind: 'none' }),
+          })}
+          onDone={() => {
+            setTouring(false);
+            void updateSettings({ editTourDone: true });
+          }}
+        />
+      ) : null}
     </View>
   );
 }

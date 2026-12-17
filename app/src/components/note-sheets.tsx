@@ -10,6 +10,7 @@
 // - MoveMatchesSheet (06d): after creating a category, offers to move matching Unsorted notes into it.
 // - AddNoteSheet (06b / 06c): "Add a note" from a category page or Favourites: Record or Write, landing there.
 // - reminder presets (tonight / tomorrow morning / next week) as real dates.
+// The category row, the reminder row and the sheet's alarm / calendar group are tour targets (components/tour.tsx).
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -33,6 +34,7 @@ import { getSettings, useSettings } from '@/lib/settings';
 import type { Category, ID, Note } from '@/lib/types';
 import { fonts, lh, makeStyles, useTheme } from '@/theme';
 import { CalendarSheet } from './settings-sheets';
+import { tourTarget } from './tour';
 import { CategoryChoice, Checkbox, OutlineButton, Pill, PrimaryButton, SettingsGroup, SettingsRow, Sheet, Toggle } from './ui';
 
 // ---- reminder times ----
@@ -185,7 +187,7 @@ export function SaveStrip({
   const colors = useTheme();
   return (
     <View style={st.strip}>
-      <View style={st.stripRow}>
+      <View style={st.stripRow} {...tourTarget('save.category')}>
         <Pressable onPress={onChangeCategory} style={st.chip} accessibilityLabel={`Category: ${categoryName}. Change`}>
           <Feather name="folder" size={15} color={colors.accent} />
           <Text style={st.chipText} numberOfLines={1}>
@@ -208,7 +210,12 @@ export function SaveStrip({
         </View>
       ) : null}
       <View style={st.stripDivider} />
-      <Pressable onPress={onReminderPress} style={st.stripRow} accessibilityLabel="Reminder settings">
+      <Pressable
+        onPress={onReminderPress}
+        style={st.stripRow}
+        accessibilityLabel="Reminder settings"
+        {...tourTarget('save.reminder')}
+      >
         <Feather name="bell" size={18} color={reminderOn ? colors.primary : colors.secondary} />
         <View style={{ flex: 1 }}>
           <Text style={[st.remText, !reminderOn && { color: colors.secondary }]} numberOfLines={1}>
@@ -322,23 +329,25 @@ export function ReminderSheet({
               : 'Detected from your note'}
           </Text>
         ) : null}
-        <SettingsGroup>
-          {Platform.OS === 'android' ? (
+        <View {...tourTarget('reminder.options')}>
+          <SettingsGroup>
+            {Platform.OS === 'android' ? (
+              <SettingsRow
+                label="Ring as an alarm"
+                hint={
+                  canAlarm ? 'Uses your phone’s Clock app.' : 'Alarms work up to 24 h ahead, so this one will be a notification.'
+                }
+                right={<Toggle value={alarm && canAlarm} onChange={(v) => canAlarm && setAlarm(v)} label="Ring as an alarm" />}
+              />
+            ) : null}
             <SettingsRow
-              label="Ring as an alarm"
-              hint={
-                canAlarm ? 'Uses your phone’s Clock app.' : 'Alarms work up to 24 h ahead, so this one will be a notification.'
-              }
-              right={<Toggle value={alarm && canAlarm} onChange={(v) => canAlarm && setAlarm(v)} label="Ring as an alarm" />}
+              label="Add to calendar"
+              value={settings.calendar?.title ?? 'Off'}
+              onPress={() => setCalendarOpen(true)}
+              last
             />
-          ) : null}
-          <SettingsRow
-            label="Add to calendar"
-            value={settings.calendar?.title ?? 'Off'}
-            onPress={() => setCalendarOpen(true)}
-            last
-          />
-        </SettingsGroup>
+          </SettingsGroup>
+        </View>
       </ScrollView>
       <View style={st.buttons}>
         {draft.at ? (

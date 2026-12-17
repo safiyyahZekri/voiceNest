@@ -28,6 +28,8 @@ export type Colors = {
   danger: string;
   /** Dims the screen behind a sheet or dialog. */
   scrim: string;
+  /** Dims the screen around the lit control during the first-time tours (darker than scrim). */
+  spotlight: string;
   /** Tint for the nest logo. */
   logo: string;
 };
@@ -73,6 +75,7 @@ function derive(b: Base, dark: boolean): Colors {
     inverse: b.background,
     danger: b.danger ?? (dark ? '#F2B8B5' : '#B3261E'),
     scrim: dark ? 'rgba(0,0,0,0.6)' : rgba(b.text, 0.35),
+    spotlight: dark ? 'rgba(0,0,0,0.72)' : rgba(b.text, 0.66),
     logo: dark ? b.primary : b.text,
   };
 }
@@ -94,6 +97,7 @@ export const THEMES: Record<ThemeName, { light: Colors; dark: Colors }> = {
       inverse: '#F4EFE6',
       danger: '#B3261E',
       scrim: 'rgba(46,53,36,0.35)',
+      spotlight: 'rgba(46,53,36,0.66)',
       logo: '#2E3524',
     },
     dark: {
@@ -111,6 +115,7 @@ export const THEMES: Record<ThemeName, { light: Colors; dark: Colors }> = {
       inverse: '#1C2117',
       danger: '#F2B8B5',
       scrim: 'rgba(0,0,0,0.6)',
+      spotlight: 'rgba(0,0,0,0.72)',
       logo: '#A9B57E',
     },
   },

@@ -4,6 +4,8 @@
 // - Prayer times: governorate (04e list) and what "after a prayer" means (15f).
 // - Capture: typing only (hides the mic) and split recordings (15c).
 // - Privacy: "What leaves your phone" shows the consent text again (/welcome?review=1).
+// - Help: "Show the tours again" (15i) clears both tours' flags and goes Home, where the Home tour starts at once;
+//   the Review and save tour shows with the next note. Also handy to reset a phone between test participants.
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -115,6 +117,18 @@ export default function SettingsScreen() {
 
         <SettingsGroup label="PRIVACY">
           <SettingsRow label="What leaves your phone" onPress={() => router.push({ pathname: '/welcome', params: { review: '1' } })} last />
+        </SettingsGroup>
+
+        <SettingsGroup label="HELP">
+          <SettingsRow
+            label="Show the tours again"
+            hint="On Home and when you save a note"
+            onPress={() => {
+              void updateSettings({ homeTourDone: false, editTourDone: false });
+              router.dismissTo('/');
+            }}
+            last
+          />
         </SettingsGroup>
       </Page>
 

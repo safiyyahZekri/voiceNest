@@ -5,6 +5,7 @@
 // - Sheet (bottom sheet) and Dialog (centred card): both close with Android's back button.
 // - Toast: a bar at the bottom; with `seconds` it shows a shrinking progress line and calls onTimeout.
 // - NoteEditor: plain-text note editor with checklist + favourite icons and tappable ☐/☑ lines.
+// - SearchBar `tour` and NoteEditor `tourId` mark controls for the first-time tours (components/tour.tsx).
 // - NestLogo: nest.png tinted with the theme's logo colour.
 import { Feather, FontAwesome } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
@@ -30,6 +31,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCategories, useUpcomingReminders } from '@/lib/hooks';
 import { fonts, lh, makeStyles, space, useTheme } from '@/theme';
+import { tourTarget } from './tour';
 
 export type IconName = ComponentProps<typeof Feather>['name'];
 export const nest = require('../../assets/images/nest.png');
@@ -121,12 +123,15 @@ export function SearchBar({
   value,
   onChangeText,
   autoFocus,
+  tour,
 }: {
   lead: 'logo' | 'back';
   here?: string;
   value?: string;
   onChangeText?: (t: string) => void;
   autoFocus?: boolean;
+  /** Home only: the tour lights up the nest logo and the search field. */
+  tour?: boolean;
 }) {
   const s = useS();
   const colors = useTheme();
@@ -138,6 +143,7 @@ export function SearchBar({
         accessibilityHint="Home, your categories and Settings"
         onPress={() => setMenu(true)}
         style={({ pressed }) => [s.logoBtn, (pressed || menu) && { backgroundColor: colors.muted }]}
+        {...tourTarget(tour ? 'home.nest' : undefined)}
       >
         <NestLogo />
       </Pressable>
@@ -152,7 +158,11 @@ export function SearchBar({
     <View style={s.searchRow}>
       {leadEl}
       {menu ? <NestMenu here={here} onClose={() => setMenu(false)} /> : null}
-      <Pressable style={s.search} onPress={editable ? undefined : () => go('/search')}>
+      <Pressable
+        style={s.search}
+        onPress={editable ? undefined : () => go('/search')}
+        {...tourTarget(tour ? 'home.search' : undefined)}
+      >
         <Feather name="search" size={20} color={colors.secondary} />
         {editable ? (
           <TextInput
@@ -375,6 +385,7 @@ export function NoteEditor({
   favorite = false,
   onToggleFavorite,
   onSplit,
+  tourId,
 }: {
   value: string;
   onChangeText: (t: string) => void;
@@ -382,6 +393,8 @@ export function NoteEditor({
   onToggleFavorite?: () => void;
   /** Shows a scissors icon: split this text into several notes. */
   onSplit?: () => void;
+  /** Lets a first-time tour light up the icons in the corner (components/tour.tsx). */
+  tourId?: string;
 }) {
   const s = useS();
   const colors = useTheme();
@@ -473,7 +486,7 @@ export function NoteEditor({
 
   return (
     <View style={s.editor}>
-      <View style={s.editorIcons}>
+      <View style={s.editorIcons} {...tourTarget(tourId)}>
         {onSplit ? (
           <Pressable accessibilityLabel="Split into several notes" onPress={onSplit} hitSlop={8} style={s.editorIcon}>
             <Feather name="scissors" size={20} color={colors.primary} />

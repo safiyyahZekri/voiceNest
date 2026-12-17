@@ -6,13 +6,17 @@
 // Under the mic, a small card "N notes waiting for internet" shows while voice notes are still
 // untranscribed (usePendingNotes). Tapping it opens the oldest one on /saved-offline. Hidden when none.
 // After "Remind me in N min" on a reminder, a toast says "<title> snoozed until 5:42 PM" (Figma 01d).
+// The first time (right after the consent screen), and again after Settings › Help › Show the tours again,
+// the Home tour (01e, components/tour.tsx) lights up the mic, Write, Search and the nest, then explains saving.
 import { Feather } from '@expo/vector-icons';
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, useIsFocused } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
+import { Tour, homeTour, tourTarget } from '@/components/tour';
 import { Page, SearchBar, Toast } from '@/components/ui';
 import { usePendingNotes } from '@/lib/hooks';
 import { useOnboarding } from '@/lib/onboarding';
 import { clearSnoozed, useSnoozed } from '@/lib/reminders-service';
+import { updateSettings, useSettings } from '@/lib/settings';
 import { fonts, lh, makeStyles, useTheme } from '@/theme';
 
 export default function Home() {
@@ -21,6 +25,8 @@ export default function Home() {
   const onboarding = useOnboarding(); // saved choice from the welcome screen (Settings can change typing-only)
   const { data: pending } = usePendingNotes(); // oldest first; hooks must run before the early returns below
   const snoozed = useSnoozed();
+  const { homeTourDone } = useSettings();
+  const focused = useIsFocused(); // never over another screen
   if (!onboarding.done) return <Redirect href="/welcome" />;
 
   const writeNote = () => router.push('/new-note?mode=typed');
@@ -39,9 +45,14 @@ export default function Home() {
   return (
     <View style={{ flex: 1 }}>
       <Page
-        header={<SearchBar lead="logo" />}
+        header={<SearchBar lead="logo" tour />}
         actions={
-          <Pressable onPress={writeNote} style={st.writeRow} accessibilityLabel="Write a note instead">
+          <Pressable
+            onPress={writeNote}
+            style={st.writeRow}
+            accessibilityLabel="Write a note instead"
+            {...tourTarget('home.write')}
+          >
             <Feather name="edit-2" size={20} color={colors.secondary} />
             <Text style={st.writeText}>Write a note instead</Text>
             <Feather name="chevron-right" size={18} color={colors.secondary} />
@@ -56,7 +67,12 @@ export default function Home() {
             <Text style={[st.hint, { marginTop: 60 }]}>Typing-only mode is on. Use “Write a note” below.</Text>
           ) : (
             <>
-              <Pressable onPress={() => router.push('/recording')} accessibilityLabel="Tap to record" style={st.halo}>
+              <Pressable
+                onPress={() => router.push('/recording')}
+                accessibilityLabel="Tap to record"
+                style={st.halo}
+                {...tourTarget('home.mic')}
+              >
                 <View style={st.ring}>
                   <View style={st.button}>
                     <Feather name="mic" size={58} color={colors.inverse} />
@@ -89,6 +105,9 @@ export default function Home() {
           text={`${snoozed.title} snoozed until ${time(snoozed.until)}`}
           onTimeout={clearSnoozed}
         />
+      ) : null}
+      {focused && !homeTourDone ? (
+        <Tour steps={homeTour(onboarding.typingOnly)} onDone={() => void updateSettings({ homeTourDone: true })} />
       ) : null}
     </View>
   );

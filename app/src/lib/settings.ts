@@ -31,6 +31,9 @@ export type Settings = {
   /** Hide the mic (chosen on the welcome screen, changeable in Settings). */
   typingOnly: boolean;
   onboardingDone: boolean;
+  /** The first-time tours were seen (Home 01e, Review and save 03g). Settings › Help › Show the tours again clears both. */
+  homeTourDone: boolean;
+  editTourDone: boolean;
 };
 
 export const DEFAULTS: Settings = {
@@ -47,6 +50,8 @@ export const DEFAULTS: Settings = {
   splitAsked: false,
   typingOnly: false,
   onboardingDone: false,
+  homeTourDone: false,
+  editTourDone: false,
 };
 
 const KEY = 'settings.v1';
