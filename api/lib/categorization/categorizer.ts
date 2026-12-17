@@ -1,7 +1,7 @@
 // The Categorizer interface (so the AI provider can be swapped) and sanitize(), the safety check that
 // runs on EVERY model answer before it reaches the app: category must be one of the user's (else
 // "Unsorted"), reminder must be a valid future time, and cleanedText falls back to the user's own text
-// if the model translated or summarized it.
+// if the model translated or summarized it. newCategory and parts are checked the same way.
 import { UNSORTED, type CategorizeRequest, type CategorizeResponse } from '../types';
 
 /** Picks one of the user's categories. Throws ProviderError on provider failure. */
@@ -42,7 +42,23 @@ export function sanitize(raw: unknown, req: CategorizeRequest): CategorizeRespon
     ? [...new Set(o.keywords.filter((k): k is string => typeof k === 'string').map((k) => k.trim()).filter(Boolean))].slice(0, 8)
     : [];
 
-  return { category, reminderAt, cleanedText, title, keywords };
+  // A new-category idea only makes sense when nothing fitted, and must not repeat an existing name.
+  let newCategory: string | null = null;
+  if (category === UNSORTED && typeof o.newCategory === 'string') {
+    const name = o.newCategory.trim().replace(/\s+/g, ' ');
+    const taken = [...req.categories, UNSORTED].some((c) => c.toLowerCase() === name.toLowerCase());
+    if (name && name.length <= 24 && name.split(' ').length <= 3 && !taken) newCategory = name;
+  }
+
+  // Split pieces must be the user's own words: 2–5 non-empty pieces that together keep most of the text.
+  let parts: string[] = [];
+  if (Array.isArray(o.parts)) {
+    const ps = o.parts.filter((p): p is string => typeof p === 'string').map((p) => p.trim()).filter(Boolean);
+    const total = ps.reduce((n, p) => n + p.length, 0);
+    if (ps.length >= 2 && ps.length <= 5 && total >= cleanedText.length * 0.6 && total <= cleanedText.length * 1.3) parts = ps;
+  }
+
+  return { category, reminderAt, cleanedText, title, keywords, newCategory, parts };
 }
 
 const arabicLetters = (s: string) => (s.match(/[\u0600-\u06FF]/g) ?? []).length;

@@ -128,6 +128,24 @@ test('sanitize keeps the original text if the model translated or summarized it'
   assert.equal(sanitize({ cleanedText: 'Remind me to submit the HCI assignment on Thursday at 9 pm.' }, en).cleanedText, 'Remind me to submit the HCI assignment on Thursday at 9 pm.');
 });
 
+test('sanitize: newCategory only when Unsorted and not an existing name', () => {
+  const req = { text: 'روحت الجيم النهارده', categories: CATS, corrections: [], now: NOW };
+  assert.equal(sanitize({ category: 'Unsorted', newCategory: ' Gym ' }, req).newCategory, 'Gym');
+  assert.equal(sanitize({ category: 'Personal', newCategory: 'Gym' }, req).newCategory, null);
+  assert.equal(sanitize({ category: 'Unsorted', newCategory: 'work' }, req).newCategory, null);
+  assert.equal(sanitize({ category: 'Unsorted', newCategory: 'A very long name for a category here' }, req).newCategory, null);
+  assert.equal(sanitize({}, req).newCategory, null);
+});
+
+test('sanitize: parts must be 2–5 pieces that keep the text', () => {
+  const text = 'اشتري عيش ولبن. وكمان لازم اذاكر للامتحان بكرة';
+  const req = { text, categories: CATS, corrections: [], now: NOW };
+  assert.deepEqual(sanitize({ parts: ['اشتري عيش ولبن.', 'وكمان لازم اذاكر للامتحان بكرة'] }, req).parts, ['اشتري عيش ولبن.', 'وكمان لازم اذاكر للامتحان بكرة']);
+  assert.deepEqual(sanitize({ parts: [text] }, req).parts, []);
+  assert.deepEqual(sanitize({ parts: ['bread', 'exam'] }, req).parts, []);
+  assert.deepEqual(sanitize({}, req).parts, []);
+});
+
 test('prompt includes categories, corrections and now', () => {
   const [sys] = buildMessages({ text: 'x', categories: CATS, corrections: [{ text: 'هدية لماما', category: 'Family' }], now: NOW });
   assert.match(sys.content, /"University"/);

@@ -78,13 +78,14 @@ export async function transcribeAudio(fileUri: string, language: SpeechLanguage 
 
 /** Never throws: on any failure it returns Unsorted with the text unchanged, so saving is never blocked. */
 export async function categorizeNote(req: Omit<CategorizeRequest, 'now'>): Promise<CategorizeResponse> {
-  const fallback: CategorizeResponse = { category: UNSORTED_NAME, reminderAt: null, cleanedText: req.text, title: '', keywords: [] };
+  const fallback: CategorizeResponse = { category: UNSORTED_NAME, reminderAt: null, cleanedText: req.text, title: '', keywords: [], newCategory: null, parts: [] };
   try {
     const res = USE_FAKE_API
       ? await fakeCategorize(req)
       : await post<CategorizeRequest, CategorizeResponse>('/api/v1/categorize', { ...req, now: localIsoNow() });
     // The server validates too, but never trust a category that isn't in the user's list.
-    return req.categories.includes(res.category) ? res : { ...res, category: UNSORTED_NAME };
+    const safe = { newCategory: null, parts: [], ...res };
+    return req.categories.includes(res.category) ? safe : { ...safe, category: UNSORTED_NAME };
   } catch {
     return fallback;
   }
@@ -143,11 +144,17 @@ async function fakeCategorize(req: Omit<CategorizeRequest, 'now'>): Promise<Cate
     [/buy|pharmacy|groceries|اشتري/, 'Errands'],
   ];
   const hit = rules.find(([re, name]) => re.test(t) && req.categories.includes(name));
+  const gym = !hit && /gym|جيم|تمرين/.test(t) && !req.categories.some((c) => c.toLowerCase() === 'gym');
+  // Fake split: sentences that each match a different rule become separate pieces.
+  const sentences = req.text.split(/(?<=[.!?؟])\s+/).filter(Boolean);
+  const topics = new Set(sentences.map((s) => rules.findIndex(([re]) => re.test(s.toLowerCase()))).filter((i) => i >= 0));
   return {
     category: hit?.[1] ?? UNSORTED_NAME,
     reminderAt: null,
     cleanedText: req.text,
     title: req.text.split(/\s+/).slice(0, 5).join(' '),
     keywords: [],
+    newCategory: gym ? 'Gym' : null,
+    parts: topics.size >= 2 ? sentences : [],
   };
 }

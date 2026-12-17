@@ -47,6 +47,10 @@ export type Note = SyncFields & {
   keywords: string[];
   /** Starred by the user. NOT a category: a favourite stays in its own category AND shows in /favorites. */
   isFavorite: boolean;
+  /** The event added to the phone's calendar for this reminder (Settings › Add to calendar), to update/delete it. */
+  calendarEventId: string | null;
+  /** "Ring as an alarm": also set in the phone's Clock app when saved (Android, ≤ 24 h ahead). */
+  alarm: boolean;
 };
 
 export const aiChanged = (n: Note) => n.aiSuggestedCategoryId !== null && n.aiSuggestedCategoryId !== n.categoryId;
@@ -79,6 +83,10 @@ export type CategorizeResponse = {
   cleanedText: string;
   title: string;
   keywords: string[];
+  /** Only when category is Unsorted: a short name for a new category that would fit. Optional: an older server omits it. */
+  newCategory?: string | null;
+  /** When the note mixes unrelated topics: its text cut into one piece per topic. Optional: an older server omits it. */
+  parts?: string[];
 };
 
 /**

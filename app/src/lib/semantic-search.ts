@@ -6,9 +6,10 @@
 //             (embeddings). The query is embedded by the API (kind 'query'); the comparison is done on the phone
 //             against the fingerprints saved in SQLite (db.getEmbeddings). Notes already in `exact` are removed.
 // If the phone is offline or the API fails, related is [] and offline is true; word search still works.
+// findUnsortedMatches(name) uses the same two searches to fill the "Move matching notes" sheet (Figma 06d).
 import { embedTexts } from './api';
 import * as db from './db';
-import type { ID, Note } from './types';
+import { UNSORTED_ID, type ID, type Note } from './types';
 
 /**
  * A note counts as "related" when BOTH hold:
@@ -84,4 +85,21 @@ export async function debugRelatedScores(query: string): Promise<{ title: string
   const scores = (await scoreAll(query.trim())).slice(0, 10);
   const notes = await Promise.all(scores.map((s) => db.getNote(s.id)));
   return scores.map((s, i) => ({ title: notes[i]?.title || notes[i]?.body.slice(0, 40) || s.id, score: Number(s.score.toFixed(3)) }));
+}
+/**
+ * Unsorted notes that seem to belong in a just-created category (Figma 06d): word matches on the name, plus
+ * notes close in meaning (same rules as "Related by meaning"). Offline: word matches only. Never throws.
+ */
+export async function findUnsortedMatches(categoryName: string): Promise<Note[]> {
+  try {
+    const { exact, related } = await searchAll(categoryName);
+    const seen = new Set<ID>();
+    return [...exact, ...related].filter((n) => {
+      if (n.categoryId !== UNSORTED_ID || seen.has(n.id)) return false;
+      seen.add(n.id);
+      return true;
+    });
+  } catch {
+    return [];
+  }
 }

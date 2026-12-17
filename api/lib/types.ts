@@ -12,6 +12,10 @@ export type CategorizeResponse = {
   cleanedText: string;
   title: string;
   keywords: string[];
+  /** Only when category is Unsorted: a short name for a NEW category that would fit (else null). */
+  newCategory: string | null;
+  /** When the note mixes unrelated topics: the user's own text cut into one piece per topic (else []). */
+  parts: string[];
 };
 
 export type EmbedKind = 'document' | 'query';

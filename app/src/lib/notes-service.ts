@@ -8,8 +8,13 @@
 // - Search by meaning: every ready note gets an embedding ("meaning fingerprint") made from
 //   title + body + keywords. indexNote() does one note right after a save; processQueue() backfills the rest.
 //   Embedding never blocks or fails a save: offline or API errors are swallowed and retried later.
+// - Round 3: organize() also hands "Ring as an alarm" to the Clock app and keeps the phone-calendar event
+//   in step (Settings › Add to calendar). Splitting one recording into several notes: splitByKeyword()
+//   ("new note" / "نوت جديدة"), the AI's `parts`, a short-lived split cache, and saveSplit().
 import { ApiError, categorizeNote, embedTexts, transcribeAudio } from './api';
+import { alarmPossible, setPhoneAlarm } from './alarm';
 import { deleteAudio } from './audio-files';
+import { deleteCalendarEvent, syncCalendarEvent } from './calendar';
 import * as db from './db';
 import { cancelReminder, scheduleReminder } from './reminders-service';
 import { UNSORTED_ID, type ID, type Note } from './types';
@@ -18,9 +23,16 @@ const EMBED_BATCH = 50; // the API takes 1–50 texts per call
 const EMBED_MAX_CHARS = 2000; // the API refuses longer texts
 const EMBED_MODEL_KEY = 'embedModel'; // settings key: the model that made the newest fingerprints
 
+/** Where a note was started: from a category page (that category, the user's choice) or Favourites (starred). */
+export type CaptureTarget = { categoryId?: ID; isFavorite?: boolean };
+const targetFields = (t: CaptureTarget) => ({
+  ...(t.categoryId && t.categoryId !== UNSORTED_ID && { categoryId: t.categoryId, categorySource: 'user' as const }),
+  ...(t.isFavorite && { isFavorite: true }),
+});
+
 /** Step 1 (voice): save the recording right away as a pending note. Then call transcribe(). */
-export function captureVoice(audioUri: string): Promise<Note> {
-  return db.saveNote({ source: 'voice', status: 'pending', audioUri });
+export function captureVoice(audioUri: string, target: CaptureTarget = {}): Promise<Note> {
+  return db.saveNote({ source: 'voice', status: 'pending', audioUri, ...targetFields(target) });
 }
 
 /** Step 1 (typed): save the text right away. */
@@ -66,46 +78,92 @@ export async function appendRecording(noteId: ID, audioUri: string): Promise<Not
   return updated;
 }
 
-export type Suggestion = { categoryId: ID; title: string; reminderAt: string | null };
+export type Suggestion = {
+  categoryId: ID;
+  title: string;
+  reminderAt: string | null;
+  keywords: string[];
+  /** When nothing fits (Unsorted): a name for a new category the AI would make (Figma 03c7). */
+  newCategory: string | null;
+  /** The note mixes topics: its text cut into one piece per topic (Figma 03d), else []. */
+  parts: string[];
+};
 
-/** Step 3: ask the AI for a category. Never throws; falls back to Unsorted. Remembers the suggestion. */
-export async function suggest(noteId: ID): Promise<Suggestion> {
-  const note = await mustGet(noteId);
+/** Ask the AI about any text (a note, or one piece of a split). Never throws; falls back to Unsorted. */
+export async function suggestText(text: string): Promise<Suggestion> {
   const categories = (await db.getCategories()).filter((c) => c.id !== UNSORTED_ID);
   const res = await categorizeNote({
-    text: note.body,
+    text,
     categories: categories.map((c) => c.name),
     corrections: await db.getRecentCorrections(),
   });
   const categoryId = categories.find((c) => c.name === res.category)?.id ?? UNSORTED_ID;
-  await db.updateNote(noteId, { aiSuggestedCategoryId: categoryId, keywords: res.keywords });
-  return { categoryId, title: res.title, reminderAt: res.reminderAt };
+  return {
+    categoryId,
+    title: res.title,
+    reminderAt: res.reminderAt,
+    keywords: res.keywords,
+    newCategory: categoryId === UNSORTED_ID ? (res.newCategory ?? null) : null,
+    parts: res.parts ?? [],
+  };
+}
+
+/** Step 3: ask the AI for a category. Never throws; falls back to Unsorted. Remembers the suggestion. */
+export async function suggest(noteId: ID): Promise<Suggestion> {
+  const note = await mustGet(noteId);
+  const s = await suggestText(note.body);
+  await db.updateNote(noteId, { aiSuggestedCategoryId: s.categoryId, keywords: s.keywords });
+  return s;
 }
 
 /** Step 4: the user confirmed (Save on Organize, or Save on a saved note). */
 export async function organize(
   noteId: ID,
-  input: { categoryId: ID; title?: string; body?: string; reminderAt?: string | null },
+  input: {
+    categoryId: ID;
+    title?: string;
+    body?: string;
+    reminderAt?: string | null;
+    isFavorite?: boolean;
+    /** "Ring as an alarm" (Clock app, Android, ≤ 24 h ahead). */
+    alarm?: boolean;
+    /** What the AI said, when it was asked on the review screen (kept for the "AI changed" metric and search). */
+    aiSuggestedCategoryId?: ID | null;
+    keywords?: string[];
+  },
 ): Promise<Note> {
   const note = await mustGet(noteId);
   let reminderNotificationId = note.reminderNotificationId;
-  if (input.reminderAt !== undefined && input.reminderAt !== note.reminderAt) {
+  const reminderChanged = input.reminderAt !== undefined && input.reminderAt !== note.reminderAt;
+  if (reminderChanged) {
     if (reminderNotificationId) await cancelReminder(reminderNotificationId);
     reminderNotificationId = null;
   }
-  const updated = await db.updateNote(noteId, {
+  let updated = await db.updateNote(noteId, {
     categoryId: input.categoryId,
     categorySource: 'user',
     ...(input.title !== undefined && { title: input.title }),
     ...(input.body !== undefined && { body: input.body }),
     ...(input.reminderAt !== undefined && { reminderAt: input.reminderAt }),
+    ...(input.isFavorite !== undefined && { isFavorite: input.isFavorite }),
+    ...(input.alarm !== undefined && { alarm: input.alarm }),
+    ...(input.aiSuggestedCategoryId !== undefined && { aiSuggestedCategoryId: input.aiSuggestedCategoryId }),
+    ...(input.keywords !== undefined && { keywords: input.keywords }),
     reminderNotificationId,
   });
   void indexNote(noteId); // not awaited: saving must never wait for the network
   if (updated.reminderAt && !updated.reminderNotificationId) {
     const id = await scheduleReminder(updated);
-    if (id) return db.updateNote(noteId, { reminderNotificationId: id });
+    if (id) updated = await db.updateNote(noteId, { reminderNotificationId: id });
   }
+  // The Clock app can't move or cancel an alarm it was given, so only send a new or changed one.
+  if (updated.alarm && updated.reminderAt && (reminderChanged || !note.alarm)) {
+    const when = new Date(updated.reminderAt);
+    if (alarmPossible(when)) await setPhoneAlarm(when, updated.title || updated.body);
+  }
+  // Settings › Add to calendar: create / move / remove the event (never throws).
+  const eventId = await syncCalendarEvent(updated, updated.calendarEventId);
+  if (eventId !== updated.calendarEventId) updated = await db.updateNote(noteId, { calendarEventId: eventId });
   return updated;
 }
 
@@ -114,7 +172,50 @@ export async function discard(noteId: ID): Promise<void> {
   if (!note) return;
   if (note.reminderNotificationId) await cancelReminder(note.reminderNotificationId);
   if (note.audioUri) await deleteAudio(note.audioUri);
+  await deleteCalendarEvent(note.calendarEventId);
   await db.deleteNote(noteId);
+}
+
+/** Move notes into a category (the "Move matching notes" sheet). Counts as the user's choice. */
+export async function moveNotes(ids: ID[], categoryId: ID): Promise<void> {
+  for (const id of ids) await db.updateNote(id, { categoryId, categorySource: 'user' });
+}
+
+// ---- splitting one recording into several notes ----
+
+// "new note" said out loud between topics. Arabic: نوت جديدة / نوت جديده / نوتة جديدة / ملاحظة جديدة.
+const SPLIT_WORD = /(?:^|[\s،,.!?؟:;-]+)(?:new note|ne[wx]t note|نوت(?:ه|ة)? جديد(?:ه|ة)|ملاحظ(?:ه|ة) جديد(?:ه|ة))(?=$|[\s،,.!?؟:;-])[\s،,.!?؟:;-]*/gi;
+
+/** The text cut at every spoken "new note". [] when the keyword isn't there (or leaves fewer than 2 pieces). */
+export function splitByKeyword(text: string): string[] {
+  const parts = text.split(SPLIT_WORD).map((p) => p.trim()).filter((p) => p.replace(/[\s.،,]/g, '').length > 0);
+  return parts.length >= 2 ? parts : [];
+}
+
+// Routes pass ids, not text: the pieces wait here between the review screen and /split.
+const splits = new Map<ID, { parts: string[]; by: 'keyword' | 'ai' }>();
+export const setSplit = (noteId: ID, parts: string[], by: 'keyword' | 'ai') => splits.set(noteId, { parts, by });
+export const getSplit = (noteId: ID) => splits.get(noteId) ?? null;
+
+export type SplitItem = { title: string; body: string; categoryId: ID; reminderAt: string | null };
+
+/**
+ * Figma 03f "Save N notes": the first piece stays in the recorded note (same id), the others become new
+ * voice notes. Each one is organized (category, reminder, calendar) like a normal save. Returns the ids.
+ */
+export async function saveSplit(noteId: ID, items: SplitItem[]): Promise<ID[]> {
+  const original = await mustGet(noteId);
+  const ids: ID[] = [];
+  for (const [i, item] of items.entries()) {
+    const id =
+      i === 0
+        ? noteId
+        : (await db.saveNote({ source: 'voice', status: 'ready', body: item.body, isFavorite: original.isFavorite })).id;
+    await organize(id, { categoryId: item.categoryId, title: item.title, body: item.body, reminderAt: item.reminderAt });
+    ids.push(id);
+  }
+  splits.delete(noteId);
+  return ids;
 }
 
 // ---- search by meaning: embeddings ----

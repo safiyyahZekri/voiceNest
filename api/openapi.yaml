@@ -37,7 +37,8 @@ paths:
       summary: Pick one of the user's categories (Groq)
       description: |
         Returns one of `categories` or "Unsorted", never anything else (the server checks).
-        Also extracts a reminder time if the text mentions one, a cleaned transcript, a short title and keywords.
+        Also extracts a reminder time if the text mentions one, a cleaned transcript, a short title and keywords,
+        a new-category idea when nothing fits (`newCategory`), and the pieces of a note that mixes topics (`parts`).
         `corrections` are recent cases where the user overrode the AI; use them as few-shot examples.
       requestBody:
         required: true
@@ -140,7 +141,7 @@ components:
           description: The phone's local time with offset, to resolve "tomorrow at 9"
     CategorizeResponse:
       type: object
-      required: [category, reminderAt, cleanedText, title, keywords]
+      required: [category, reminderAt, cleanedText, title, keywords, newCategory, parts]
       properties:
         category: { type: string, description: One of the request categories, or "Unsorted" }
         reminderAt: { type: [string, 'null'], format: date-time }
@@ -149,6 +150,15 @@ components:
         keywords:
           type: array
           items: { type: string }
+        newCategory:
+          type: [string, 'null']
+          maxLength: 24
+          description: Only when category is Unsorted, a short name for a new category that would fit; never an existing name
+        parts:
+          type: array
+          maxItems: 5
+          items: { type: string }
+          description: When the note mixes unrelated topics, its text cut into 2–5 pieces (one per topic), else []
     EmbedRequest:
       type: object
       required: [texts, kind]

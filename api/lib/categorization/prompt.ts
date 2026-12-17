@@ -18,7 +18,9 @@ Reply with ONE JSON object and nothing else, with exactly these keys:
   "reminderAt": string|null,
   "cleanedText": string,
   "title": string,
-  "keywords": string[]
+  "keywords": string[],
+  "newCategory": string|null,
+  "parts": string[]
 }
 
 ## category
@@ -46,7 +48,13 @@ The same note with transcription noise fixed: add punctuation, fix obvious misre
 A short title (2–6 words, max 60 characters) in the note's main language. Arabic titles must be Egyptian dialect, like the user talks, never formal فصحى: "اشتري عيش ولبن" not "شراء خبز وحليب", "مية" not "ماء", "app يفكرني أشرب مية" not "تطبيق تذكير شرب الماء". Keep English words in Latin letters. For a mixed note, mix the same way: "Meeting مع التيم بكرة" (not "Meeting 10 محاضرة"). The title should say what the note is about, not list random words.
 
 ## keywords
-3 to 6 short search keywords from the note (people, places, subjects, items). For important words, you may add the other-language equivalent (e.g. "lecture" and "محاضرة") so search finds the note either way.`;
+3 to 6 short search keywords from the note (people, places, subjects, items). For important words, you may add the other-language equivalent (e.g. "lecture" and "محاضرة") so search finds the note either way.
+
+## newCategory
+Only when category is "${UNSORTED}": a short name (1–2 words, max 24 characters) for a NEW category this note would fit, in the language the user named their categories in (e.g. "Gym", "Health", "Recipes"). It must not be one of the allowed categories. Otherwise null.
+
+## parts
+Usually []. Only when the note clearly contains 2 or more UNRELATED topics that belong in different notes (e.g. a shopping item, then an exam reminder, then an idea), return cleanedText cut into one piece per topic, in order, using the same words (do not rewrite, translate or summarize). Several sentences about the same topic are ONE note: return [].`;
 
   return [
     { role: 'system', content: system },

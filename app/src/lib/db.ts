@@ -95,6 +95,13 @@ const MIGRATIONS: ((db: SQLite.SQLiteDatabase) => Promise<void>)[] = [
       ALTER TABLE notes ADD COLUMN embedding_model TEXT;
     `);
   },
+  // 4 (round 3): the phone-calendar event made for a reminder, and "ring as an alarm"
+  async (db) => {
+    await db.execAsync(`
+      ALTER TABLE notes ADD COLUMN calendar_event_id TEXT;
+      ALTER TABLE notes ADD COLUMN alarm INTEGER NOT NULL DEFAULT 0;
+    `);
+  },
 ];
 
 async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
@@ -169,6 +176,8 @@ type NoteRow = {
   reminder_notification_id: string | null;
   keywords: string;
   is_favorite: number; // 0 or 1
+  calendar_event_id: string | null;
+  alarm: number; // 0 or 1
 };
 
 const toCategory = (r: CategoryRow): Category => ({
@@ -208,6 +217,8 @@ const toNote = (r: NoteRow): Note => ({
   reminderNotificationId: r.reminder_notification_id,
   keywords: parseKeywords(r.keywords),
   isFavorite: r.is_favorite === 1,
+  calendarEventId: r.calendar_event_id,
+  alarm: r.alarm === 1,
 });
 
 function blankNote(): Omit<Note, keyof SyncFields> {
@@ -224,6 +235,8 @@ function blankNote(): Omit<Note, keyof SyncFields> {
     reminderNotificationId: null,
     keywords: [],
     isFavorite: false,
+    calendarEventId: null,
+    alarm: false,
   };
 }
 
@@ -235,7 +248,8 @@ function defined<T extends object>(obj: T): T {
 // Columns of NoteRow. We never use SELECT * for notes: it would also load `embedding` (thousands of
 // numbers per note) and `search_text` on every list read. Embeddings are read only by getEmbeddings().
 const NOTE_COLS = `id, owner_id, created_at, updated_at, deleted_at, title, body, category_id, category_source,
-  ai_suggested_category_id, source, status, audio_uri, reminder_at, reminder_notification_id, keywords, is_favorite`;
+  ai_suggested_category_id, source, status, audio_uri, reminder_at, reminder_notification_id, keywords, is_favorite,
+  calendar_event_id, alarm`;
 
 const searchTextOf = (n: Pick<Note, 'title' | 'body' | 'keywords'>) => normalize(`${n.title} ${n.body} ${n.keywords.join(' ')}`);
 
@@ -251,7 +265,8 @@ async function writeNote(db: SQLite.SQLiteDatabase, n: Note): Promise<void> {
   await db.runAsync(
     `UPDATE notes SET updated_at = ?, deleted_at = ?, title = ?, body = ?, category_id = ?, category_source = ?,
        ai_suggested_category_id = ?, source = ?, status = ?, audio_uri = ?, reminder_at = ?,
-       reminder_notification_id = ?, keywords = ?, search_text = ?, is_favorite = ? WHERE id = ?`,
+       reminder_notification_id = ?, keywords = ?, search_text = ?, is_favorite = ?, calendar_event_id = ?,
+       alarm = ? WHERE id = ?`,
     n.updatedAt,
     n.deletedAt,
     n.title,
@@ -267,25 +282,34 @@ async function writeNote(db: SQLite.SQLiteDatabase, n: Note): Promise<void> {
     JSON.stringify(n.keywords),
     searchTextOf(n),
     n.isFavorite ? 1 : 0,
+    n.calendarEventId,
+    n.alarm ? 1 : 0,
     n.id,
   );
 }
 
 // ---- categories ----
 
-/** Unsorted first, then the rest by name. */
+/**
+ * Round 3 order: categories with notes first, the one whose notes changed most recently on top;
+ * empty ones at the bottom, A–Z. Unsorted is sorted like the others.
+ */
 export async function getCategories(): Promise<CategoryWithCount[]> {
   const db = await database();
-  const rows = await db.getAllAsync<CategoryRow & { note_count: number }>(
-    `SELECT c.*, COUNT(n.id) AS note_count
+  const rows = await db.getAllAsync<CategoryRow & { note_count: number; last_change: string | null }>(
+    `SELECT c.*, COUNT(n.id) AS note_count, MAX(n.updated_at) AS last_change
        FROM categories c
        LEFT JOIN notes n ON n.category_id = c.id AND n.deleted_at IS NULL
       WHERE c.deleted_at IS NULL
       GROUP BY c.id`,
   );
   return rows
-    .map((r) => ({ ...toCategory(r), noteCount: r.note_count }))
-    .sort((a, b) => Number(b.isSystem) - Number(a.isSystem) || a.name.localeCompare(b.name));
+    .sort((a, b) => {
+      if (a.note_count > 0 !== b.note_count > 0) return a.note_count > 0 ? -1 : 1;
+      if (a.note_count > 0) return (b.last_change ?? '').localeCompare(a.last_change ?? '');
+      return a.name.localeCompare(b.name);
+    })
+    .map(({ last_change: _, ...r }) => ({ ...toCategory(r), noteCount: r.note_count }));
 }
 
 export async function getCategory(id: ID): Promise<Category | null> {
