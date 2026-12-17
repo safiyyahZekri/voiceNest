@@ -1,6 +1,8 @@
 // Figma 15 · Settings (opened from the nest menu on Home). Every row saves at once (lib/settings.ts).
 // - Look: mode (System / Light / Dark) and theme (5 themes, each light + dark), applied immediately.
 // - Reminders: sound (15d), snooze time (15b), add to calendar (15e; first time Android asks, then 15h).
+//   Web app: none of the three works there (iPhone web notifications have no custom sound or buttons, and the
+//   calendar has no web support), so the group is replaced by one line saying how reminders behave.
 // - Prayer times: governorate (04e list) and what "after a prayer" means (15f).
 // - Capture: typing only (hides the mic) and split recordings (15c).
 // - Privacy: "What leaves your phone" shows the consent text again (/welcome?review=1).
@@ -9,7 +11,7 @@
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { CalendarSheet, ChoiceSheet, GovernorateSheet, SplitSheet, splitLabel } from '@/components/settings-sheets';
 import { H1, Page, SettingsGroup, SettingsRow, Sub, Toggle, TopBar } from '@/components/ui';
 import { governorate, offsetLabel } from '@/lib/prayer-times';
@@ -91,15 +93,23 @@ export default function SettingsScreen() {
         </ScrollView>
         <Text style={st.caption}>Each theme has a light and a dark version.</Text>
 
-        <SettingsGroup label="REMINDERS">
-          <SettingsRow
-            label="Reminder sound"
-            value={s.reminderSound === 'chime' ? 'voiceNest chime' : 'Phone’s default'}
-            onPress={() => setSheet('sound')}
-          />
-          <SettingsRow label="Snooze for" value={minutes(s.snoozeMinutes)} onPress={() => setSheet('snooze')} />
-          <SettingsRow label="Add to calendar" value={s.calendar?.title ?? 'Off'} onPress={() => setSheet('calendar')} last />
-        </SettingsGroup>
+        {Platform.OS === 'web' ? (
+          <SettingsGroup label="REMINDERS">
+            <Text style={[st.caption, { paddingHorizontal: 16, paddingVertical: 14 }]}>
+              Reminders arrive as notifications with your phone’s usual sound. Tap one to open its note.
+            </Text>
+          </SettingsGroup>
+        ) : (
+          <SettingsGroup label="REMINDERS">
+            <SettingsRow
+              label="Reminder sound"
+              value={s.reminderSound === 'chime' ? 'voiceNest chime' : 'Phone’s default'}
+              onPress={() => setSheet('sound')}
+            />
+            <SettingsRow label="Snooze for" value={minutes(s.snoozeMinutes)} onPress={() => setSheet('snooze')} />
+            <SettingsRow label="Add to calendar" value={s.calendar?.title ?? 'Off'} onPress={() => setSheet('calendar')} last />
+          </SettingsGroup>
+        )}
 
         <SettingsGroup label="PRAYER TIMES">
           <SettingsRow label="Your governorate" value={governorate(s.governorate)?.name ?? 'Not set'} onPress={() => setSheet('governorate')} />
