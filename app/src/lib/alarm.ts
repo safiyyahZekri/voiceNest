@@ -14,6 +14,13 @@ export function alarmPossible(when: Date | null | undefined, now = Date.now()): 
   return ms > 0 && ms <= DAY_MS;
 }
 
+/** The line under "Ring as an alarm": what it does, or why it can't be turned on for this time. */
+export function alarmHint(when: Date | null | undefined, now = Date.now()): string {
+  if (alarmPossible(when, now)) return 'Uses your phone’s Clock app.';
+  if (when && when.getTime() > now) return 'Alarms work up to 24 h ahead, so this one will be a notification.';
+  return 'Choose a time in the next 24 hours first.';
+}
+
 /** The note asks for an alarm ("alarm", "صحيني", "منبه"…), so "Ring as an alarm" starts ticked. */
 export function asksForAlarm(text: string): boolean {
   return /\b(alarm|wake me|wake up)\b|منبه|منبّه|صحيني|صحّيني|اصحى|أصحى|الارم|ألارم/i.test(text);

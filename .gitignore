@@ -20,6 +20,8 @@ qenv/
 *.mp4
 *.wav
 clips/
+# ...except the app's own notification sounds (bundled into the APK, not recordings)
+!app/assets/sounds/*.wav
 
 # OS / editor
 .DS_Store

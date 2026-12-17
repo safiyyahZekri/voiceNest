@@ -4,6 +4,11 @@
 // Round 3 (Figma 16): every reminder has two buttons, "Remind me in N min" (Settings › Snooze) and "Done".
 // Snooze schedules a one-off repeat without changing the note's saved reminder time, and Home shows
 // "<title> snoozed until 5:42 PM" (01d). Done just clears the notification.
+// Sound (Settings › Reminder sound): Android ties a sound to a notification channel and never lets it change,
+// so the VoiceNest chime has a channel of its own ("reminders-chime", assets/sounds/notification_sound.wav,
+// bundled by the expo-notifications plugin in app.json, so only in the APK) and "Phone's default" keeps
+// the original "reminders" channel. Each reminder is scheduled on the channel of the sound chosen then.
+// Timing: reminders use Android's alarm-clock delivery (exact, never deferred for battery; USE_EXACT_ALARM in app.json).
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { useEffect, useSyncExternalStore } from 'react';
@@ -12,7 +17,9 @@ import { getNote, updateNote } from './db';
 import { getSettings, useSettings } from './settings';
 import type { Note } from './types';
 
-const CHANNEL_ID = 'reminders';
+const CHANNEL_ID = 'reminders'; // the phone's default sound
+const CHIME_CHANNEL_ID = 'reminders-chime';
+const CHIME = 'notification_sound.wav'; // file name as bundled by the plugin (res/raw)
 const CATEGORY_ID = 'reminder'; // the Snooze / Done buttons
 const SNOOZE = 'snooze';
 const DONE = 'done';
@@ -33,13 +40,18 @@ if (supported) {
 /** Android 8+ needs a channel, and Android 13+ only shows the permission prompt after one exists. */
 async function ensureChannel() {
   if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-    name: 'Reminders',
-    // False alarm: AndroidImportance is re-exported via `export *`, which eslint-plugin-import can't follow (tsc checks it).
-    // eslint-disable-next-line import/namespace
-    importance: Notifications.AndroidImportance.HIGH,
+  // False alarm: AndroidImportance is re-exported via `export *`, which eslint-plugin-import can't follow (tsc checks it).
+  // eslint-disable-next-line import/namespace
+  const importance = Notifications.AndroidImportance.HIGH;
+  await Notifications.setNotificationChannelAsync(CHANNEL_ID, { name: 'Reminders', importance });
+  await Notifications.setNotificationChannelAsync(CHIME_CHANNEL_ID, {
+    name: 'Reminders (VoiceNest chime)',
+    importance,
+    sound: CHIME,
   });
 }
+
+const chime = () => getSettings().reminderSound === 'chime';
 
 /** Registers the two buttons. Button titles are read when a notification shows, so this also renames them. */
 async function ensureCategory(minutes = getSettings().snoozeMinutes) {
@@ -93,8 +105,17 @@ function schedule(note: Note, when: Date) {
       body: note.body.trim().slice(0, 120) || 'voiceNest reminder',
       data: { noteId: note.id },
       categoryIdentifier: CATEGORY_ID,
+      sound: chime() ? CHIME : 'default', // iOS reads this; Android uses the channel's sound
     },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL_ID },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: when,
+      channelId: chime() ? CHIME_CHANNEL_ID : CHANNEL_ID,
+      // Android: setAlarmClock(), which the system never delays. The default (setExactAndAllowWhileIdle) is
+      // held back to save battery on some phones (ColorOS / Realme here), so reminders came near the end of
+      // their minute or later. Shows a small alarm icon in the status bar until the reminder arrives.
+      delivery: 'alarmClock',
+    },
   });
 }
 

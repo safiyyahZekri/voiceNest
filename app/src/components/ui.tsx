@@ -674,12 +674,25 @@ export function RadioList<T extends string | number>({
 }
 
 /* ---------- On/off switch ---------- */
-export function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Toggle({
+  value,
+  onChange,
+  label,
+  disabled,
+}: {
+  value: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  /** Greyed out and can't be flipped (say why next to it). */
+  disabled?: boolean;
+}) {
   const colors = useTheme();
   return (
     <Switch
       value={value}
       onValueChange={onChange}
+      disabled={disabled}
+      style={disabled ? { opacity: 0.4 } : undefined}
       accessibilityLabel={label}
       trackColor={{ false: colors.border, true: colors.primary }}
       thumbColor={colors.card}

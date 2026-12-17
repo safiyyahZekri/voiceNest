@@ -15,8 +15,8 @@ import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { TimePicker, reminderLabel } from '@/components/time-picker';
-import { alarmPossible } from '@/lib/alarm';
+import { TimePicker, defaultStart, reminderLabel } from '@/components/time-picker';
+import { alarmHint, alarmPossible } from '@/lib/alarm';
 import { addCategory, getCategories } from '@/lib/db';
 import { moveNotes } from '@/lib/notes-service';
 import {
@@ -257,7 +257,9 @@ export function ReminderSheet({
     if (!draft.at) return detected ? 'detected' : 'pick';
     return 'pick';
   });
-  const [picked, setPicked] = useState<Date | undefined>(draft.at ?? undefined);
+  // The picker shows a time before it's touched: start from that same time, or "Pick a time" would read as
+  // no time at all (the alarm switch wouldn't turn on and Done would save nothing).
+  const [picked, setPicked] = useState<Date>(() => draft.at ?? defaultStart());
   const [alarm, setAlarm] = useState(draft.alarm);
 
   const when: Date | undefined =
@@ -334,10 +336,15 @@ export function ReminderSheet({
             {Platform.OS === 'android' ? (
               <SettingsRow
                 label="Ring as an alarm"
-                hint={
-                  canAlarm ? 'Uses your phone’s Clock app.' : 'Alarms work up to 24 h ahead, so this one will be a notification.'
+                hint={alarmHint(when)}
+                right={
+                  <Toggle
+                    value={alarm && canAlarm}
+                    onChange={(v) => canAlarm && setAlarm(v)}
+                    label="Ring as an alarm"
+                    disabled={!canAlarm}
+                  />
                 }
-                right={<Toggle value={alarm && canAlarm} onChange={(v) => canAlarm && setAlarm(v)} label="Ring as an alarm" />}
               />
             ) : null}
             <SettingsRow
