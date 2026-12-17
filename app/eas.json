@@ -10,7 +10,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://voicenest-api.vercel.app"
+        "EXPO_PUBLIC_API_URL": "https://voicenest-api-orcin.vercel.app"
       }
     }
   }

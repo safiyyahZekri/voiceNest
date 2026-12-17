@@ -8,7 +8,7 @@ info:
     Every error uses the same shape: { "error": { "code": "...", "message": "..." } }.
     The app mirrors these types in app/src/lib/types.ts. Change both together.
 servers:
-  - url: https://voicenest-api.vercel.app 
+  - url: https://voicenest-api-orcin.vercel.app 
 paths:
   /api/v1/transcribe:
     post:

@@ -2,7 +2,7 @@
 // "لازم اذاكر للامتحان بكرة" than to "اشتري عيش".
 // Usage (from api/):
 //   npm run smoke:embed                                  → local server must be running (npm run dev)
-//   npm run smoke:embed -- https://voicenest-api.vercel.app
+//   npm run smoke:embed -- https://voicenest-api-orcin.vercel.app
 const base = (process.argv[2] ?? 'http://localhost:3000').replace(/\/$/, '');
 
 async function embed(texts: string[], kind: 'document' | 'query') {

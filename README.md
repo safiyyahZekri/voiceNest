@@ -15,7 +15,7 @@ Scan the QR code with Expo Go. If your phone can't connect, use `npx expo start 
 
 Without a backend URL the app uses fake transcription and categorization, so everything works offline. To use the real backend, create `app/.env.local` with:
 ```
-EXPO_PUBLIC_API_URL=https://<our-deployment>.vercel.app
+EXPO_PUBLIC_API_URL=https://voicenest-api-orcin.vercel.app
 ```
 (No API keys in the app. Keys live only in `api/.env` and in Vercel.) Restart with `npx expo start -c` after changing it.
 
@@ -42,7 +42,7 @@ Check: set a reminder 2 minutes ahead, lock the screen, wait. It should ring on 
 
 ## Run the backend
 
-Deployed URL: https://<our-deployment>.vercel.app 
+Deployed URL: https://voicenest-api-orcin.vercel.app 
 ```
 cd api
 npm install

@@ -23,11 +23,11 @@ Also read `app/AGENTS.md` (Expo rules: check the **SDK 58** docs before using an
 - **App:** React Native + **Expo SDK 58**, run in Expo Go while developing (nothing that needs a development build). expo-router with routes in `app/src/app/`. TypeScript. `@/` = `app/src/`.
 - Installed: `expo-audio`, `expo-sqlite`, `expo-notifications`, `expo-file-system`, `expo-crypto`, `@react-native-community/netinfo`, `@expo/vector-icons`, `@expo-google-fonts/inter`.
 - **Expo Go limits:** reminders (local notifications) are **not reliable in Expo Go** — the library itself says to use a real build. They are tested on the **APK** (section 5, last step). If Expo Go shows `Cannot find native module 'ExpoCrypto'`, update Expo Go from the Play Store (it must support SDK 58).
-- **Backend:** stateless **Vercel functions** (`https://voicenest-api.vercel.app`), no database. Exact shapes: `api/openapi.yaml`, mirrored in `app/src/lib/types.ts`. Errors are always `{ "error": { "code", "message" } }`.
+- **Backend:** stateless **Vercel functions** (`https://voicenest-api-orcin.vercel.app`), no database. Exact shapes: `api/openapi.yaml`, mirrored in `app/src/lib/types.ts`. Errors are always `{ "error": { "code", "message" } }`.
   - `POST /api/v1/transcribe`: m4a (base64) → mp3 with ffmpeg → **Cohere Transcribe Arabic** (`cohere-transcribe-arabic-07-2026`); on rate limit or outage → **Groq Whisper large-v3**. `language`: `ar` (Arabic or mixed) or `en`.
   - `POST /api/v1/categorize`: **Groq**, model `openai/gpt-oss-120b` (`GROQ_CHAT_MODEL` changes it). Returns one of the user's categories or "Unsorted", plus `reminderAt`, `cleanedText`, `title`, `keywords`. The server checks the category and refuses translated/summarized `cleanedText`.
   - `POST /api/v1/embed` (**new, round 2**): note or search text → a "meaning fingerprint" (embedding vector) from **Google Gemini**. Used for search by meaning.
-- **Keys:** only in `api/.env` (gitignored) and Vercel environment variables. **Never in the app, commits, screenshots or logs, and never in `api/.env.example`** (it stays empty — it goes to GitHub). The app only needs the server address: `app/.env.local` with `EXPO_PUBLIC_API_URL=https://voicenest-api.vercel.app` (every teammate needs this file, or the app runs in fake mode).
+- **Keys:** only in `api/.env` (gitignored) and Vercel environment variables. **Never in the app, commits, screenshots or logs, and never in `api/.env.example`** (it stays empty — it goes to GitHub). The app only needs the server address: `app/.env.local` with `EXPO_PUBLIC_API_URL=https://voicenest-api-orcin.vercel.app` (every teammate needs this file, or the app runs in fake mode).
 
 **Speech-to-text benchmark** (word error rate %, 75 of our own clips): Cohere 33.2 overall (Egyptian 26.6, English 19.8, mixed 43.9), ElevenLabs Scribe v2 40.4, Groq Whisper v3 60.8. Cohere was chosen. Code: `tools/stt-bench` on the `transcribeModelTest` branch.
 
@@ -125,7 +125,7 @@ So nobody waits on anyone, these names are fixed now. Everyone codes against the
 4. Deploy, and tell the group when `/embed` is live.
 5. **Last, after everything is merged — the APK:**
    - `app.json`: name `VoiceNest`, slug `voicenest`, scheme `voicenest`, `android.package` (e.g. `com.voicenest.app`); replace the default Expo icon and splash with the nest logo.
-   - `eas.json`: a `preview` profile with `"distribution": "internal"`, `"android": { "buildType": "apk" }`, and `"env": { "EXPO_PUBLIC_API_URL": "https://voicenest-api.vercel.app" }` (`.env.local` is not uploaded to the build servers).
+   - `eas.json`: a `preview` profile with `"distribution": "internal"`, `"android": { "buildType": "apk" }`, and `"env": { "EXPO_PUBLIC_API_URL": "https://voicenest-api-orcin.vercel.app" }` (`.env.local` is not uploaded to the build servers).
    - `cd app && npx eas-cli login && npx eas-cli init && npx eas-cli build -p android --profile preview` (free tier; builds run on Expo's servers, ~10–20 min).
    - README: how to install the APK, then on the phone: allow notifications, and set **battery → unrestricted** for VoiceNest (Android puts sleeping apps' alarms on hold, so reminders arrive late or never).
    - **No iPhone build:** installing on an iPhone needs a paid Apple Developer account ($99/year, TestFlight). iPhone users can still try it in Expo Go, without reliable reminders.
